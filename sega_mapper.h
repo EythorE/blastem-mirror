@@ -36,6 +36,8 @@ void* write_med_ram4_b(uint32_t address, void *vcontext, uint8_t value);
 void* write_med_ram5_b(uint32_t address, void *vcontext, uint8_t value);
 void* write_med_ram6_b(uint32_t address, void *vcontext, uint8_t value);
 void* write_med_ram7_b(uint32_t address, void *vcontext, uint8_t value);
+void sega_mapper_s32x_cart_high(genesis_context *gen);
+void sega_mapper_s32x_cart_low(genesis_context *gen);
 void sega_mapper_serialize(genesis_context *gen, serialize_buffer *buf);
 void sega_mapper_deserialize(deserialize_buffer *buf, genesis_context *gen);
 

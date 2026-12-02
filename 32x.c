@@ -558,66 +558,79 @@ static void check_cart_map_change(uint32_t reg, m68k_context *m68k, uint16_t cha
 		genesis_context *gen = m68k->system;
 		s32x *mars = gen->mars;
 		uint8_t cart_mapped_high = (mars->regs[S32X_ADAPT_CTRL] & BIT_ADEN_M68K) && !(mars->regs[S32X_DREQ_CTRL] & BIT_DREQ_RV);
-		if (cart_mapped_high) {
-			mars->main->mem_pointers[0] = (uint8_t *)gen->cart;
-			mars->sub->mem_pointers[0] = (uint8_t *)gen->cart;
-			m68k->mem_pointers[0] = NULL;
-			m68k->mem_pointers[1] = gen->cart;
-			// This is either for SRAM with the cart mapped low or unused
-			m68k->mem_pointers[3] = NULL;
-			uint32_t bank_start = (mars->regs[S32X_CART_BANK] & S32X_BANK_MASK) << 20;
-			const memmap_chunk *chunk = find_map_chunk(gen->save_type == SAVE_I2C ? bank_start + 2 : bank_start, &m68k->opts->gen, 0, NULL);
-			if (!chunk) {
-				m68k->mem_pointers[2] = NULL;
-				return;
-			}
-			uint32_t offset = bank_start - (chunk->start & ~chunk->mask);
-			offset &= chunk->mask;
-			if (chunk->flags & (MMAP_ONLY_ODD | MMAP_ONLY_EVEN)) {
-				offset >>= 1;
-			}
-			if (gen->mapper_type == MAPPER_SEGA_SRAM && chunk->write_16 == s32x_write_sram_area_w && (gen->bank_regs[0] & 3) == 1) {
-				gen->mapper_temp = ((uint8_t *)chunk->buffer) + offset;
-				m68k->mem_pointers[2] = NULL;
+		switch (gen->mapper_type)
+		{
+		case MAPPER_SEGA:
+		case MAPPER_SEGA_MED_V2:
+			if (cart_mapped_high) {
+				sega_mapper_s32x_cart_high(gen);
 			} else {
-				m68k->mem_pointers[2] = (uint16_t *)(((uint8_t *)chunk->buffer) + offset);
-				gen->mapper_temp = NULL;
+				sega_mapper_s32x_cart_low(gen);
 			}
-		} else {
-			m68k->mem_pointers[0] = gen->cart;
-			m68k->mem_pointers[1] = NULL;
-			m68k->mem_pointers[2] = NULL;
-			memmap_chunk *chunk = NULL;
-			for (uint32_t i = 0; i < m68k->opts->gen.memmap_chunks; i++)
-			{
-				const memmap_chunk *chunk = m68k->opts->gen.memmap + i;
-				if ((chunk->flags & MMAP_PTR_IDX) && chunk->ptr_index == 3) {
-					m68k->mem_pointers[3] = chunk->buffer;
-					break;
-				} else {
-					chunk = NULL;
+			break;
+		default:
+			if (cart_mapped_high) {
+				mars->main->mem_pointers[0] = (uint8_t *)gen->cart;
+				mars->sub->mem_pointers[0] = (uint8_t *)gen->cart;
+				m68k->mem_pointers[0] = NULL;
+				m68k->mem_pointers[1] = gen->cart;
+				// This is either for SRAM with the cart mapped low or unused
+				m68k->mem_pointers[3] = NULL;
+				uint32_t bank_start = (mars->regs[S32X_CART_BANK] & S32X_BANK_MASK) << 20;
+				const memmap_chunk *chunk = find_map_chunk(gen->save_type == SAVE_I2C ? bank_start + 2 : bank_start, &m68k->opts->gen, 0, NULL);
+				if (!chunk) {
+					m68k->mem_pointers[2] = NULL;
+					return;
 				}
-			}
-			if (gen->mapper_type == MAPPER_SEGA_SRAM) {
-				if ((gen->bank_regs[0] & 3) == 1) {
-					m68k->mem_pointers[3] = NULL;
-					if (chunk) {
-						gen->mapper_temp = chunk->buffer;
-					}
+				uint32_t offset = bank_start - (chunk->start & ~chunk->mask);
+				offset &= chunk->mask;
+				if (chunk->flags & (MMAP_ONLY_ODD | MMAP_ONLY_EVEN)) {
+					offset >>= 1;
+				}
+				if (gen->mapper_type == MAPPER_SEGA_SRAM && chunk->write_16 == s32x_write_sram_area_w && (gen->bank_regs[0] & 3) == 1) {
+					gen->mapper_temp = ((uint8_t *)chunk->buffer) + offset;
+					m68k->mem_pointers[2] = NULL;
 				} else {
-					if (chunk) {
-						m68k->mem_pointers[3] = chunk->buffer;
-					}
+					m68k->mem_pointers[2] = (uint16_t *)(((uint8_t *)chunk->buffer) + offset);
 					gen->mapper_temp = NULL;
 				}
-			} else if (chunk) {
-				m68k->mem_pointers[3] = chunk->buffer;
+			} else {
+				m68k->mem_pointers[0] = gen->cart;
+				m68k->mem_pointers[1] = NULL;
+				m68k->mem_pointers[2] = NULL;
+				memmap_chunk *chunk = NULL;
+				for (uint32_t i = 0; i < m68k->opts->gen.memmap_chunks; i++)
+				{
+					const memmap_chunk *chunk = m68k->opts->gen.memmap + i;
+					if ((chunk->flags & MMAP_PTR_IDX) && chunk->ptr_index == 3) {
+						m68k->mem_pointers[3] = chunk->buffer;
+						break;
+					} else {
+						chunk = NULL;
+					}
+				}
+				if (gen->mapper_type == MAPPER_SEGA_SRAM) {
+					if ((gen->bank_regs[0] & 3) == 1) {
+						m68k->mem_pointers[3] = NULL;
+						if (chunk) {
+							gen->mapper_temp = chunk->buffer;
+						}
+					} else {
+						if (chunk) {
+							m68k->mem_pointers[3] = chunk->buffer;
+						}
+						gen->mapper_temp = NULL;
+					}
+				} else if (chunk) {
+					m68k->mem_pointers[3] = chunk->buffer;
+				}
 			}
+			break;
 		}
 		if (mars->regs[S32X_ADAPT_CTRL] & BIT_ADEN_M68K) {
-			m68k->mem_pointers[9] = mars->vector_rom;
+			m68k->mem_pointers[11] = mars->vector_rom;
 		} else {
-			m68k->mem_pointers[9] = gen->cart;
+			m68k->mem_pointers[11] = gen->cart;
 		}
 		if (aden_changed) {
 			m68k_invalidate_code_range(m68k, 0x0, 0x100);
@@ -1381,7 +1394,7 @@ void s32x_sh2_write_external_32(uint32_t address, sh2_context *sh2, uint32_t val
 #define MCLKS_NTSC 53693175
 #define MCLKS_PAL  53203395
 
-s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot)
+s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot, rom_info *info)
 {
 	static const memmap_chunk base_sh2_map[] = {
 		{0x6000000, 0x6040000, .mask = 0x3FFFF, .flags = MMAP_READ | MMAP_WRITE | MMAP_CODE,
@@ -1398,26 +1411,42 @@ s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot)
 		{0x0000000, 0x0004000, .mask = 0x7FFFFFF, .flags = MMAP_READ,
 			.read_cycles = 3, .write_cycles = 3, .burst_cycles = 3 * 8},
 	};
-	static const size_t num_chunks = sizeof(base_sh2_map)/sizeof(*base_sh2_map);
+	size_t num_chunks = sizeof(base_sh2_map)/sizeof(*base_sh2_map);
+	uint8_t has_full_mapper = info->mapper_type == MAPPER_SEGA || info->mapper_type == MAPPER_SEGA_MED_V2;
+	if (has_full_mapper) {
+		num_chunks += 7;
+	}
 	s32x *ret = calloc(1, sizeof(s32x));
 	ret->sdram = aligned_calloc(128*1024, sizeof(uint16_t), 16);
 
 	memmap_chunk *main_map = calloc(num_chunks, sizeof(memmap_chunk));
 	memcpy(main_map, base_sh2_map, sizeof(base_sh2_map));
 	main_map[0].buffer = ret->sdram;
-	if (cd_boot) {
+	if (has_full_mapper) {
+		memcpy(main_map + num_chunks - 2, main_map + 4, 2 * sizeof(memmap_chunk));
+		main_map[3].mask = 0x07FFFF;
+		main_map[3].buffer = media->buffer;
+		main_map[3].end = main_map[3].start + 0x080000;
+		for (int i = 4; i < num_chunks - 2; i++)
+		{
+			main_map[i] = main_map[i - 1];
+			main_map[i].start += 0x080000;
+			main_map[i].end += 0x080000;
+			main_map[i].ptr_index++;
+		}
+	} else if (cd_boot) {
 		//TODO: BRAM cart support?
 		main_map[3].flags &= ~MMAP_AUX_BUFF;
 	} else {
 		main_map[3].buffer = media->buffer;
 		main_map[3].mask &= nearest_pow2(media->size) - 1;
 	}
-	main_map[5].buffer = aligned_calloc(1, main_map[5].end, 16);
+	main_map[num_chunks - 1].buffer = aligned_calloc(1, main_map[num_chunks - 1].end, 16);
 	char *main_path = tern_find_path_default(config, "system\0s32x_main_bios\0", (tern_val){.ptrval = "32X_M_BIOS.bin"}, TVAL_PTR).ptrval;
 	FILE *f = fopen(main_path, "rb");
 	if (f) {
-		fread(main_map[5].buffer, 1, main_map[5].end, f);
-		byteswap_rom(main_map[5].end, main_map[5].buffer);
+		fread(main_map[num_chunks - 1].buffer, 1, main_map[num_chunks - 1].end, f);
+		byteswap_rom(main_map[num_chunks - 1].end, main_map[num_chunks - 1].buffer);
 		fclose(f);
 	} else {
 		warning("32X Main SH2 BIOS not found at %s. 32X will not function correctly until you fix your config\n", main_path);
@@ -1436,7 +1465,19 @@ s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot)
 	memmap_chunk *sub_map = calloc(num_chunks, sizeof(memmap_chunk));
 	memcpy(sub_map, base_sh2_map, sizeof(base_sh2_map));
 	sub_map[0].buffer = ret->sdram;
-	if (cd_boot) {
+	if (has_full_mapper) {
+		memcpy(sub_map + num_chunks - 2, sub_map + 4, 2 * sizeof(memmap_chunk));
+		sub_map[3].mask = 0x07FFFF;
+		sub_map[3].buffer = media->buffer;
+		sub_map[3].end = sub_map[3].start + 0x080000;
+		for (int i = 4; i < num_chunks - 2; i++)
+		{
+			sub_map[i] = sub_map[i - 1];
+			sub_map[i].start += 0x080000;
+			sub_map[i].end += 0x080000;
+			sub_map[i].ptr_index++;
+		}
+	} else if (cd_boot) {
 		//TODO: BRAM cart support?
 		sub_map[3].flags &= ~MMAP_AUX_BUFF;
 	} else {
@@ -1444,12 +1485,12 @@ s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot)
 		sub_map[3].mask &= nearest_pow2(media->size) - 1;
 	
 	}
-	sub_map[5].buffer = aligned_calloc(1, sub_map[5].end, 16);
+	sub_map[num_chunks - 1].buffer = aligned_calloc(1, sub_map[num_chunks - 1].end, 16);
 	char *sub_path = tern_find_path_default(config, "system\0s32x_sub_bios\0", (tern_val){.ptrval = "32X_S_BIOS.bin"}, TVAL_PTR).ptrval;
 	f = fopen(sub_path, "rb");
 	if (f) {
-		fread(sub_map[5].buffer, 1, sub_map[5].end, f);
-		byteswap_rom(sub_map[5].end, sub_map[5].buffer);
+		fread(sub_map[num_chunks - 1].buffer, 1, sub_map[num_chunks - 1].end, f);
+		byteswap_rom(sub_map[num_chunks - 1].end, sub_map[num_chunks - 1].buffer);
 		fclose(f);
 	} else {
 		warning("32X Sub SH2 BIOS not found at %s. 32X will not function correctly until you fix your config\n", sub_path);

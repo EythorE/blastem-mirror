@@ -3319,7 +3319,7 @@ genesis_context *alloc_genesis_32x(system_media *media, uint32_t opts, uint8_t f
 		media->chain ? media->chain->buffer : NULL, media->chain ? media->chain->size : 0, base_map_32x, s32x_base_chunks
 	);
 	genesis_context *gen = shared_init_gen(info, media->chain ? media->chain->buffer : NULL, media->chain ? media->chain->size : 0, opts, force_region);
-	gen->mars = alloc_32x(media, gen->version_reg & HZ50, 0);
+	gen->mars = alloc_32x(media, gen->version_reg & HZ50, 0, &info);
 	gen->header.type = gen->header.type == SYSTEM_SEGACD ? SYSTEM_32XCD : SYSTEM_32X;
 	gen->vdp->s32x_vid = &gen->mars->video;
 	if (gen->vdp->renderer) {
@@ -3348,7 +3348,7 @@ genesis_context *alloc_genesis_32x_cdboot(system_media *media, uint32_t system_o
 	gen->m68k->system = gen;
 	opts->address_log = (system_opts & OPT_ADDRESS_LOG) ? fopen("address.log", "w") : NULL;
 
-	gen->mars = alloc_32x(media, gen->version_reg & HZ50, 1);
+	gen->mars = alloc_32x(media, gen->version_reg & HZ50, 1, &gen->header.info);
 	gen->vdp->s32x_vid = &gen->mars->video;
 	
 	//This must happen after the 68K context has been allocated

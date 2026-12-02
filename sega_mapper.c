@@ -401,41 +401,103 @@ void *s32x_write_bank_reg_w(uint32_t address, void *vcontext, uint16_t value)
 	m68k_context *context = vcontext;
 	genesis_context *gen = context->system;
 	s32x *mars = gen->mars;
-	address &= 0xE;
-	address >>= 1;
-	gen->bank_regs[address] = value;
-	if (address) {
-		//TODO: implement full sega mapper/MED extension for 32X
-		return vcontext;
+	if (gen->mapper_type == MAPPER_SEGA_MED_V2 && (address & 0xF0) < 0xF0) {
+		// ignore writes to other MED extended registers for now
+		return context;
 	}
 	uint8_t cart_mapped_high = (mars->regs[S32X_ADAPT_CTRL] & BIT_ADEN_M68K) && !(mars->regs[S32X_DREQ_CTRL] & BIT_DREQ_RV);
-	if (cart_mapped_high && (mars->regs[S32X_CART_BANK] & S32X_BANK_MASK) < 2) {
-		//SRAM area not currently mapped, nothing to do 
+	uint32_t mask = (gen->mapper_type == MAPPER_SEGA_MED_V2 ? (16 *1024 * 1024) : nearest_pow2(gen->header.info.rom_size)) - 1;
+	address &= 0xE;
+	address >>= 1;
+	if (!address) {
+		if (gen->mapper_type == MAPPER_SEGA_MED_V2) {
+			if (!(value & 0x8000)) {
+				//writes without protection bit set are ignored
+				return context;
+			}
+			gen->bank_regs[8] = value >> 8;
+			void *new_ptr = gen->cart + 0x40000*(value & 0x1F);
+			if (cart_mapped_high) {
+				//TODO: does the MED care about LWR for this register?
+				if (context->mem_pointers[1] != new_ptr) {
+					context->mem_pointers[1] = new_ptr;
+					m68k_invalidate_code_range(gen->m68k, 0, 0x80000);
+					m68k_invalidate_code_range(gen->m68k, 0x880000, 0x900000);
+				}
+			} else if (context->mem_pointers[0] != new_ptr) {
+				m68k_invalidate_code_range(gen->m68k, 0, 0x80000);
+				m68k_invalidate_code_range(gen->m68k, 0x880000, 0x900000);
+				context->mem_pointers[0] = new_ptr;
+			}
+		} else {
+			if (cart_mapped_high) {
+				//LWR is suppressed, so write is ignored
+				return vcontext;
+				
+			}
+			if (gen->mapper_type == MAPPER_SEGA_SRAM) {
+				uint16_t start_index = gen->mapper_start_index;
+				if (value & 1) {
+					if (context->mem_pointers[start_index]) {
+						gen->mapper_temp = context->mem_pointers[start_index];				
+						context->mem_pointers[start_index] = NULL;
+					}
+				} else {
+					if (!context->mem_pointers[start_index]) {
+						context->mem_pointers[start_index] = gen->mapper_temp;
+						gen->mapper_temp = NULL;
+					}
+				}
+			} else {
+				if (value & 1) {
+					for (int i = 7; i < 11; i++) {
+						context->mem_pointers[i] = NULL;
+					}
+				} else {
+					uint8_t *cart_base = (uint8_t *)gen->cart;
+					for (int i = 7; i < 11; i++) {
+						//FIXME: mask
+						context->mem_pointers[i] = (uint16_t*)(cart_base + ((gen->bank_regs[i - 3] * 0x080000) & mask));
+					}
+				}
+			}
+		}
+	} else if (cart_mapped_high) {
+		//LWR is suppressed, so write is ignored
 		return vcontext;
-	}
-	uint16_t start_index = cart_mapped_high ? gen->mapper_start_index - 1 : gen->mapper_start_index;
-	if (value & 1) {
-		//Used for games that only use the mapper for SRAM
-		if (context->mem_pointers[start_index]) {
-			gen->mapper_temp = context->mem_pointers[start_index];				
-			context->mem_pointers[start_index] = NULL;
+	} else if (gen->mapper_type != MAPPER_SEGA_SRAM) {
+		uint8_t *cart_base = (uint8_t *)gen->cart;
+		uint16_t *new_ptr = (uint16_t*)(cart_base + ((value * 0x080000) & mask));
+		if (context->mem_pointers[4 + address - 1] != new_ptr) {
+			context->mem_pointers[4 + address - 1] = new_ptr;
+			m68k_invalidate_code_range(context, address * 0x080000, (address + 1) * 0x080000);
+			if (((address + 1) >> 1) == (mars->regs[S32X_CART_BANK] & S32X_BANK_MASK)) {
+				if (address & 1) {
+					m68k_invalidate_code_range(context, 0x900000, 0x980000);
+				} else {
+					m68k_invalidate_code_range(context, 0x980000, 0xA00000);
+				}
+			}
 		}
-	} else {
-		//Used for games that only use the mapper for SRAM
-		if (!context->mem_pointers[start_index]) {
-			context->mem_pointers[start_index] = gen->mapper_temp;
-			gen->mapper_temp = NULL;
-		}
 	}
+	gen->bank_regs[address] = value;
 	return vcontext;
 }
 
 void *s32x_write_bank_reg_b(uint32_t address, void *vcontext, uint8_t value)
 {
-	if (!(address & 1)) {
-		return vcontext;
+	m68k_context *context = vcontext;
+	genesis_context * gen = context->system;
+	if (gen->mapper_type == MAPPER_SEGA_MED_V2) {
+		if ((address & 0xFF) == 0xF0) {
+			s32x_write_bank_reg_w(address, context, value << 8 | gen->bank_regs[0]);
+		} else if (address > 2 && (address & 1)) {
+			s32x_write_bank_reg_w(address, context, value);
+		}
+	} else if ((address & 1)) {
+		s32x_write_bank_reg_w(address, context, value);
 	}
-	return s32x_write_bank_reg_w(address, vcontext, value);
+ 	return context;
 }
 
 uint16_t med_reg_read_w(uint32_t address, void *vcontext)
@@ -481,5 +543,53 @@ void sega_mapper_deserialize(deserialize_buffer *buf, genesis_context *gen)
 		{
 			write_bank_reg_w(i * 2, gen->m68k, load_int8(buf));
 		}
+	}
+}
+
+void sega_mapper_s32x_cart_high(genesis_context *gen)
+{
+	s32x *mars = gen->mars;
+	uint8_t *cart_base = (uint8_t *)gen->cart;
+	uint32_t mask = (gen->mapper_type == MAPPER_SEGA_MED_V2 ? (16 *1024 * 1024) : nearest_pow2(gen->header.info.rom_size)) - 1;
+	mars->main->mem_pointers[0] = cart_base;
+	mars->sub->mem_pointers[0] = cart_base;
+	for (int i = 1; i < 8; i++)
+	{
+		mars->main->mem_pointers[i] = cart_base + ((gen->bank_regs[i] * 0x080000) & mask);
+		mars->sub->mem_pointers[i] = mars->main->mem_pointers[i];
+	}
+	m68k_context *m68k = gen->m68k;
+	m68k->mem_pointers[0] = NULL; //fixed bank low
+	m68k->mem_pointers[1] = (uint16_t *)(cart_base); //fixed bank high
+	uint32_t bank_start = mars->regs[S32X_CART_BANK] & S32X_BANK_MASK;
+	if (bank_start) {
+		m68k->mem_pointers[2] = (uint16_t*)(cart_base + ((gen->bank_regs[bank_start *2] * 0x080000) & mask));
+	} else {
+		m68k->mem_pointers[2] = (uint16_t*)(cart_base);
+	}
+	m68k->mem_pointers[3] = (uint16_t*)(cart_base + ((gen->bank_regs[bank_start *2 + 1] * 0x080000) & mask));
+	for (int i = 4; i < 11; i++)
+	{
+		m68k->mem_pointers[i] = NULL;
+	}
+}
+
+void sega_mapper_s32x_cart_low(genesis_context *gen)
+{
+	s32x *mars = gen->mars;
+	uint8_t *cart_base = (uint8_t *)gen->cart;
+	uint32_t mask = (gen->mapper_type == MAPPER_SEGA_MED_V2 ? (16 *1024 * 1024) : nearest_pow2(gen->header.info.rom_size)) - 1;
+	for (int i = 0; i < 8; i++)
+	{
+		mars->main->mem_pointers[i] = mars->sub->mem_pointers[i] = NULL;
+	}
+	m68k_context *m68k = gen->m68k;
+	m68k->mem_pointers[0] = (uint16_t *)(cart_base); //fixed bank low
+	m68k->mem_pointers[1] = NULL; //fixed bank high
+	m68k->mem_pointers[2] = NULL; //high mappable banks
+	m68k->mem_pointers[3] = NULL;
+	for (int i = 4; i < 11; i++)
+	{
+		m68k->mem_pointers[i] = (uint16_t *)(cart_base + ((gen->bank_regs[i - 3] * 0x080000) & mask));
 	}
 }

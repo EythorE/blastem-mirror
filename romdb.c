@@ -561,10 +561,109 @@ void add_memmap_header_32x(rom_info *info, uint8_t *rom, uint32_t size, memmap_c
 			info->map[6].end = 0x100;
 			info->map[6].mask = 0xFFFFFF;
 			info->map[6].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
-			info->map[6].ptr_index = 9;
+			info->map[6].ptr_index = 11;
 			info->map[6].write_16 = s32x_write_hint;
 			info->map[6].write_8 = s32x_write_hint_b;
 			info->map[6].buffer = rom;
+			return;
+		} else if (rom_end > 0x400000) {
+			//Sega Mapper
+			//0 -> fixed ROM
+			//1 -> Fixed 32X ROM bank
+			//2 -> Mappable 32X ROM bank low
+			//3 -> Mappable 32X rom bank high
+			//4-6 -> Sega mapper bank
+			//7-10 -> Sega mapper bank with possible SRAM
+			//11 -> vector area
+			//inserted after MARS reg -> !TIME region
+			info->mapper_type = MAPPER_SEGA; //TODO: support MED v2 mapper
+			info->map_chunks = base_chunks + 13;
+			info->map = malloc(sizeof(memmap_chunk) * info->map_chunks);
+			memset(info->map, 0, sizeof(memmap_chunk)*info->map_chunks);
+			memcpy(info->map+12, base_map, sizeof(memmap_chunk) * base_chunks);
+			info->map[0].start = 0x100;
+			info->map[0].end = 0x080000;
+			info->map[0].mask = 0xFFFFFF;
+			info->map[0].flags = MMAP_READ | MMAP_PTR_IDX | MMAP_AUX_BUFF;
+			info->map[0].write_16 = s32x_write_hint;
+			info->map[0].write_8 = s32x_write_hint_b;
+			info->map[0].buffer = rom;
+			info->map[0].aux_mask = 0xFFFFFF;
+			info->map[0].ptr_index = 0;
+			
+			info->map[1].start = 0x880000;
+			info->map[1].end = 0x900000;
+			info->map[1].mask = 0x7FFFF;
+			info->map[1].aux_mask = info->map[1].mask;
+			info->map[1].flags = MMAP_READ | MMAP_PTR_IDX | MMAP_AUX_BUFF;
+			info->map[1].ptr_index = 1;
+			info->map[1].buffer = rom;
+			
+			info->map[2].start = 0x900000;
+			info->map[2].end = 0x980000;
+			info->map[2].mask = 0x7FFFF;
+			info->map[2].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX | MMAP_FUNC_NULL;
+			info->map[2].ptr_index = 2;
+			info->map[2].read_16 = s32x_read_bankable_w;//these will only be called when mem_pointers[2] == NULL
+			info->map[2].read_8 = s32x_read_bankable_b;
+			info->map[2].write_16 = s32x_write_bankable_w;//these will be called all writes to the area
+			info->map[2].write_8 = s32x_write_bankable_b;
+			
+			info->map[3].start = 0x980000;
+			info->map[3].end = 0xA00000;
+			info->map[3].mask = 0x7FFFF;
+			info->map[3].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX | MMAP_FUNC_NULL;
+			info->map[3].ptr_index = 3;
+			info->map[3].read_16 = s32x_read_bankable_w;//these will only be called when mem_pointers[2] == NULL
+			info->map[3].read_8 = s32x_read_bankable_b;
+			info->map[3].write_16 = s32x_write_bankable_w;//these will be called all writes to the area
+			info->map[3].write_8 = s32x_write_bankable_b;
+			
+			for (uint32_t i = 4, start = 0x080000; i < 7; i++, start += 0x080000)
+			{
+				info->map[i].start = start;
+				info->map[i].end = start + 0x080000;
+				info->map[i].mask = 0x7FFFF;
+				info->map[i].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
+				info->map[i].ptr_index = i;
+				info->map[i].buffer = rom + start;
+			}
+			for (uint32_t i = 7, start = 0x200000; i < 11; i++, start += 0x080000)
+			{
+				info->map[i].start = start;
+				info->map[i].end = start + 0x080000;
+				info->map[i].mask = 0x7FFFF;
+				info->map[i].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX | MMAP_FUNC_NULL;
+				info->map[i].ptr_index = i;
+				info->map[i].read_16 = s32x_read_sram_w;//these will only be called when mem_pointers[3] == NULL
+				info->map[i].read_8 = s32x_read_sram_b;
+				info->map[i].write_16 = s32x_write_sram_area_w;//these will be called all writes to the area
+				info->map[i].write_8 = s32x_write_sram_area_b;
+				info->map[i].buffer = rom + start;
+			}
+			info->map[11].start = 0;
+			info->map[11].end = 0x100;
+			info->map[11].mask = 0xFFFFFF;
+			info->map[11].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
+			info->map[11].ptr_index = 11;
+			info->map[11].write_16 = s32x_write_hint;
+			info->map[11].write_8 = s32x_write_hint_b;
+			info->map[11].buffer = rom;
+			
+			for (int i = 12; i < info->map_chunks - 1; i++)
+			{
+				if (info->map[i].start == 0xA130EC) {
+					if (i != info->map_chunks - 2) {
+						memmove(info->map + i + 2, info->map + i + 1, sizeof(memmap_chunk) * (info->map_chunks - i - 2));
+					}
+					info->map[i + 1].start = 0xA13000;
+					info->map[i + 1].end = 0xA13100;
+					info->map[i + 1].mask = 0xFFFFFF;
+					info->map[i + 1].write_16 = s32x_write_bank_reg_w;
+					info->map[i + 1].write_8 = s32x_write_bank_reg_b;
+					break;
+				}
+			}
 			return;
 		} else if (info->save_buffer && !(ram_start & 0xFFFFF)) {
 			//TODO: handle ram_start on a non-1MB boundary
@@ -577,7 +676,7 @@ void add_memmap_header_32x(rom_info *info, uint8_t *rom, uint32_t size, memmap_c
 				//1 -> Fixed 32X ROM bank
 				//2 -> Mappable 32X ROM bank
 				//3 -> SRAM
-				//4 -> vector area
+				//9 -> vector area
 				memcpy(info->map+5, base_map, sizeof(memmap_chunk) * base_chunks);
 				info->map[0].end = rom_end < 0x400000 ? nearest_pow2(rom_end) - 1 : 0xFFFFFF;
 				if (info->map[0].end > ram_start) {
@@ -621,7 +720,7 @@ void add_memmap_header_32x(rom_info *info, uint8_t *rom, uint32_t size, memmap_c
 				info->map[4].end = 0x100;
 				info->map[4].mask = 0xFFFFFF;
 				info->map[4].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
-				info->map[4].ptr_index = 9;
+				info->map[4].ptr_index = 11;
 				info->map[4].write_16 = s32x_write_hint;
 				info->map[4].write_8 = s32x_write_hint_b;
 				info->map[4].buffer = rom;
@@ -692,7 +791,7 @@ void add_memmap_header_32x(rom_info *info, uint8_t *rom, uint32_t size, memmap_c
 				info->map[4].end = 0x100;
 				info->map[4].mask = 0xFFFFFF;
 				info->map[4].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
-				info->map[4].ptr_index = 9;
+				info->map[4].ptr_index = 11;
 				info->map[4].write_16 = s32x_write_hint;
 				info->map[4].write_8 = s32x_write_hint_b;
 				info->map[4].buffer = rom;
@@ -746,7 +845,7 @@ void add_memmap_header_32x(rom_info *info, uint8_t *rom, uint32_t size, memmap_c
 	info->map[3].end = 0x100;
 	info->map[3].mask = 0xFFFFFF;
 	info->map[3].flags = MMAP_CODE | MMAP_READ | MMAP_PTR_IDX;
-	info->map[3].ptr_index = 9;
+	info->map[3].ptr_index = 11;
 	info->map[3].write_16 = s32x_write_hint;
 	info->map[3].write_8 = s32x_write_hint_b;
 	info->map[3].buffer = rom;

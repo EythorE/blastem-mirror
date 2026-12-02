@@ -71,7 +71,7 @@ regs
 	int_ack ptrsh2_fun
 	calc_next_interrupt ptrsh2_fun
 	burst_read ptrsh2_burst_read
-	mem_pointers ptr8 4
+	mem_pointers ptr8 8
 	cache 32 1024
 	cache_address 32 256
 	cache_lru 32 64

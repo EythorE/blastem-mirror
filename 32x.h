@@ -116,7 +116,7 @@ typedef struct {
 	uint8_t      saved_sh2_state;
 } s32x;
 
-s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot);
+s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot, rom_info *info);
 void free_32x(s32x *mars);
 void s32x_run(s32x *mars, uint32_t target);
 void s32x_adjust_cycles(s32x *mars, uint32_t deduction);
