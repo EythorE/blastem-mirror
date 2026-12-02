@@ -620,26 +620,26 @@ static void render_quit()
 #endif
 }
 
+static float cached_aspect = 0.0f;
 static float config_aspect()
 {
-	static float aspect = 0.0f;
-	if (aspect == 0.0f) {
+	if (cached_aspect == 0.0f) {
 		char *config_aspect = tern_find_path_default(config, "video\0aspect\0", (tern_val){.ptrval = "4:3"}, TVAL_PTR).ptrval;
 		if (strcmp("stretch", config_aspect)) {
-			aspect = 4.0f/3.0f;
+			cached_aspect = 4.0f/3.0f;
 			char *end;
 			float aspect_numerator = strtof(config_aspect, &end);
 			if (aspect_numerator > 0.0f && *end == ':') {
 				float aspect_denominator = strtof(end+1, &end);
 				if (aspect_denominator > 0.0f && !*end) {
-					aspect = aspect_numerator / aspect_denominator;
+					cached_aspect = aspect_numerator / aspect_denominator;
 				}
 			}
 		} else {
-			aspect = -1.0f;
+			cached_aspect = -1.0f;
 		}
 	}
-	return aspect;
+	return cached_aspect;
 }
 
 static void update_aspect()
@@ -1571,6 +1571,7 @@ void resume_config_update(void *arg)
 
 void render_config_updated(void)
 {
+	cached_aspect = 0.0f;
 	for (int i = 0; i <= FRAMEBUFFER_UI; i++)
 	{
 		if (sdl_textures[i]) {

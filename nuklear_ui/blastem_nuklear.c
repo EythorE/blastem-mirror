@@ -2198,6 +2198,12 @@ void view_video_settings(struct nk_context *context)
 	if (selected_vsync < 0) {
 		selected_vsync = find_match(vsync_opts, num_vsync_opts, "video\0vsync\0", "off");
 	}
+	const char *aspect_opts[] = {"4:3", "stretch", "custom"};
+	const uint32_t num_aspect_opts = sizeof(aspect_opts)/sizeof(*aspect_opts);
+	static int32_t selected_aspect = -1;
+	if (selected_aspect < 0) {
+		selected_aspect = find_match(aspect_opts, num_aspect_opts, "video\0aspect\0", "4:3");
+	}
 	if(!progs) {
 		progs = get_shader_list(&num_progs);
 		prog_names = calloc(num_progs, sizeof(char*));
@@ -2230,6 +2236,18 @@ void view_video_settings(struct nk_context *context)
 		settings_toggle(context, "Fullscreen", "video\0fullscreen\0", 0);
 		settings_toggle(context, "Open GL", "video\0gl\0", 1);
 		settings_toggle(context, "Scanlines", "video\0scanlines\0", 0);
+		nk_label(context, "Aspect Ratio", NK_TEXT_LEFT);
+		int32_t next_aspect = nk_combo(context, aspect_opts, num_aspect_opts, selected_aspect, 30, nk_vec2(300, 300));
+		if (next_aspect != selected_aspect) {
+			selected_aspect = next_aspect;
+			if (selected_aspect != num_aspect_opts - 1) {
+				config_dirty = 1;
+				config = tern_insert_path(config, "video\0aspect\0", (tern_val){.ptrval = strdup(aspect_opts[selected_aspect])}, TVAL_PTR);
+			}
+		}
+		if (selected_aspect == num_aspect_opts - 1) {
+			settings_string(context, "  Custom Aspect", "video\0aspect\0", "4:3");
+		}
 		settings_toggle(context, "Integer Scaling", "video\0integer_scaling\0", 0);
 		selected_vsync = settings_dropdown_ex(context, "VSync", vsync_opts, vsync_opt_names, num_vsync_opts, selected_vsync, "video\0vsync\0");
 		settings_int_input(context, "Windowed Width", "video\0width\0", "640");
