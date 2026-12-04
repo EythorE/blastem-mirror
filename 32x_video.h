@@ -39,10 +39,12 @@ typedef struct {
 	uint16_t    vcounter;
 	uint16_t    hcounter;
 	uint16_t    regs[S32X_NUM_VID_REGS];
+	uint16_t    param_latch[240];
 	uint16_t    palette[256];
 	uint16_t    fill_count;
 	uint16_t    hint_count;
 	uint16_t    hint_counter;
+	uint16_t    vblank_start;
 	//TODO: FIFO
 	uint8_t     main_vint_pending;
 	uint8_t     sub_vint_pending;

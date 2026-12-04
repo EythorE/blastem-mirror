@@ -19,6 +19,7 @@ void s32x_video_init(s32x_video *vid, uint8_t pal)
 	if (!pal) {
 		vid->regs[S32X_VID_MODE] |= S32X_VID_BIT_PAL;
 	}
+	vid->vblank_start = 224;
 }
 
 void s32x_video_free(s32x_video *vid)
@@ -55,19 +56,11 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 		uint32_t delta = target - vid->cycle;
 		uint32_t lines = delta / MCLKS_LINE;
 		uint32_t rest = delta % MCLKS_LINE;
-		uint16_t vblank_start = 224, frame_end;
-		if (!(vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL)) {
-			frame_end = 313;
-			if (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_V240) {
-				vblank_start = 240;
-			}
-		} else {
-			frame_end = 262;
-		}
+		uint16_t frame_end = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL) ? 262 : 313;
 		for (uint32_t hint_lines = lines; hint_lines > 0;)
 		{
 			if (hint_lines > vid->hint_counter) {
-				if (vid->hen || (vid->vcounter + vid->hint_counter + 1 < vblank_start) || (!vid->hint_counter == vid->vcounter == (frame_end - 1))) {
+				if (vid->hen || (vid->vcounter + vid->hint_counter + 1 < vid->vblank_start) || (!vid->hint_counter == vid->vcounter == (frame_end - 1))) {
 					vid->main_hint_pending = vid->sub_hint_pending = 1;
 				}
 				hint_lines -= vid->hint_counter + 1;
@@ -86,7 +79,7 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 		while (rest >= MCLKS_PIXEL) {
 			if (vid->hcounter < HSYNC_START) {
 				uint16_t new = vid->hcounter + rest / MCLKS_PIXEL;
-				if (vid->hcounter < HBLANK_START && new >= HBLANK_START && (vid->hen || vid->vcounter < (vblank_start - 1) || vid->vcounter == (frame_end - 1))) {
+				if (vid->hcounter < HBLANK_START && new >= HBLANK_START && (vid->hen || vid->vcounter < (vid->vblank_start - 1) || vid->vcounter == (frame_end - 1))) {
 					if (vid->hint_counter) {
 						vid->hint_counter--;
 					} else {
@@ -127,8 +120,30 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 		}
 		if (lines) {
 			vid->vcounter += lines;
+			uint16_t vblank_start = vid->vblank_start;
 			if (vid->vcounter >= frame_end) {
+				// manual makes it seem like this is latched per-line, but per-frame makes way more sense for this
+				vid->vblank_start = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_V240) && !(vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL) ? 240 : 224;
 				vid->vcounter -= frame_end;
+			}
+			//TODO: confirm whether the priority bit is latched per-line or per-frame
+			if (vid->vcounter <= line_start) {
+				for (uint16_t i = line_start + 1; i < vblank_start; i++)
+				{
+					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
+					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
+				}
+				for (uint16_t i = 0, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start; i <= end; i++)
+				{
+					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
+					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
+				}
+			} else {
+				for (uint16_t i = line_start + 1, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start; i <= end; i++)
+				{
+					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
+					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
+				}
 			}
 			if (vid->vcounter >= vblank_start) {
 				if (!(vid->regs[S32X_VID_FB_CTRL] & S32X_VID_BIT_VBLK)) {
@@ -193,6 +208,7 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 			vid->regs[S32X_VID_FILL_START] = address >> 1;
 			vid->fill_remainder = delta;
 		}
+		//TODO: use latched video mode for this
 		if (
 			(vid->regs[S32X_VID_MODE] & S32X_VID_MODE_MASK) == 0 
 			|| (vid->regs[S32X_VID_FB_CTRL] & (S32X_VID_BIT_VBLK|S32X_VID_BIT_HBLK))
@@ -211,10 +227,10 @@ static pixel_t map_32x_color(uint16_t color)
 	return render_map_color(color << 3 & 0xF8, color >> 2 & 0xF8, color >> 7 & 0xF8);
 }
 
-static void s32x_composite_indexed_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start)
+static void s32x_composite_indexed_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start)
 {
 	uint8_t *cur = vid->front + line_start + 319;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	for (pixel_t *dst = output + 319; dst >= output; dst--)
 	{
 		uint16_t color = vid->palette[*(cur--)];
@@ -251,17 +267,17 @@ static void s32x_composite_indexed_h32(s32x_video *vid, pixel_t *output, uint8_t
 	}
 }
 
-static void s32x_composite_indexed(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start, uint8_t is_h40)
+static void s32x_composite_indexed(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start, uint8_t is_h40)
 {
-	if (vid->regs[S32X_VID_SHIFT] & 1) {
+	if (vid->param_latch[line] & 0x100) {
 		line_start += 1;
 	}
 	if (!is_h40) {
-		s32x_composite_indexed_h32(vid, output, compositebuf, line_start);
+		s32x_composite_indexed_h32(vid, output, compositebuf, line, line_start);
 		return;
 	}
 	uint8_t *cur = vid->front + line_start;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	for (pixel_t *end = output + 320; output < end; output++)
 	{
 		uint16_t color = vid->palette[*(cur++)];
@@ -273,13 +289,10 @@ static void s32x_composite_indexed(s32x_video *vid, pixel_t *output, uint8_t *co
 	}
 }
 
-static void s32x_composite_direct_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start)
+static void s32x_composite_direct_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start)
 {
-	if (vid->regs[S32X_VID_SHIFT] & 1) {
-		line_start += 1;
-	}
 	uint8_t *cur = vid->front + line_start + 319 * 2;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	for (pixel_t *dst = output + 319; dst >= output; dst--)
 	{
 		uint16_t color = *(cur--);
@@ -316,15 +329,15 @@ static void s32x_composite_direct_h32(s32x_video *vid, pixel_t *output, uint8_t 
 	}
 }
 
-static void s32x_composite_direct(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start, uint8_t is_h40)
+static void s32x_composite_direct(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start, uint8_t is_h40)
 {
+	//does shift do anything in this mode?
 	if (!is_h40) {
-		s32x_composite_direct_h32(vid, output, compositebuf, line_start);
+		s32x_composite_direct_h32(vid, output, compositebuf, line, line_start);
 		return;
 	}
-	//does shift do anything in this mode?
 	uint8_t *cur = vid->front + line_start;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	for (pixel_t *end = output + 320; output < end; output++)
 	{
 		uint16_t color = *cur << 8 | cur[1];
@@ -337,12 +350,12 @@ static void s32x_composite_direct(s32x_video *vid, pixel_t *output, uint8_t *com
 	}
 }
 
-static void s32x_composite_rle_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start)
+static void s32x_composite_rle_h32(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start)
 {
 	pixel_t md_layer[257];
 	memcpy(md_layer, output, sizeof(md_layer));
 	uint8_t *cur = vid->front + line_start;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	uint32_t count = 0;
 	uint16_t color;
 	pixel_t *start = output;
@@ -386,15 +399,15 @@ static void s32x_composite_rle_h32(s32x_video *vid, pixel_t *output, uint8_t *co
 	}
 }
 
-static void s32x_composite_rle(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line_start, uint8_t is_h40)
+static void s32x_composite_rle(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint32_t line_start, uint8_t is_h40)
 {
 	if (!is_h40) {
-		s32x_composite_rle_h32(vid, output, compositebuf, line_start);
+		s32x_composite_rle_h32(vid, output, compositebuf, line, line_start);
 		return;
 	}
 	//does shift do anything in this mode?
 	uint8_t *cur = vid->front + line_start;
-	uint16_t pri = (vid->regs[S32X_VID_MODE] & S32X_VID_BIT_PRI) << 8;
+	uint16_t pri = (vid->param_latch[line] & S32X_VID_BIT_PRI) << 8;
 	uint32_t count = 0;
 	uint16_t color;
 	for (pixel_t *end = output + 320; output < end; output++)
@@ -415,18 +428,18 @@ static void s32x_composite_rle(s32x_video *vid, pixel_t *output, uint8_t *compos
 uint8_t s32x_video_composite(s32x_video *vid, pixel_t *output, uint8_t *compositebuf, uint32_t line, uint8_t is_h40)
 {
 	uint32_t line_start = vid->front[line * 2] << 9 | vid->front[line * 2 + 1] << 1;
-	switch (vid->regs[S32X_VID_MODE] & S32X_VID_MODE_MASK)
+	switch (vid->param_latch[line] & S32X_VID_MODE_MASK)
 	{
 	case S32X_VID_MODE_BLANK:
 		return 0;
 	case S32X_VID_MODE_INDEXED:
-		s32x_composite_indexed(vid, output, compositebuf, line_start, is_h40);
+		s32x_composite_indexed(vid, output, compositebuf, line, line_start, is_h40);
 		break;
 	case S32X_VID_MODE_DIRECT:
-		s32x_composite_direct(vid, output, compositebuf, line_start, is_h40);
+		s32x_composite_direct(vid, output, compositebuf, line, line_start, is_h40);
 		break;
 	case S32X_VID_MODE_RLE:
-		s32x_composite_rle(vid, output, compositebuf, line_start, is_h40);
+		s32x_composite_rle(vid, output, compositebuf, line, line_start, is_h40);
 		break;
 	}
 	return 1;
@@ -760,86 +773,82 @@ void s32x_video_overwrite_write_b(uint32_t address, s32x_video *video, uint8_t v
 	}
 }
 
-static void s32x_fb_debug_indexed(pixel_t *fb, uint32_t pitch, s32x_video *video, uint8_t *buffer, uint16_t vblank_start, pixel_t *colors, uint32_t *line_offsets)
+static void s32x_fb_debug_indexed(pixel_t *fb, s32x_video *video, uint8_t *buffer, pixel_t *colors, uint32_t line_offset)
 {
 	//TODO: display offscreen portions with a scroll rect like for MD VDP planes
-	for (int y = 0; y < vblank_start; y++)
+	pixel_t *cur = fb;
+	uint32_t cur_off = line_offset;
+	if (video->regs[S32X_VID_SHIFT] & 1) {
+		cur_off += 1;
+		cur_off &= 0x1FFFF;
+	}
+	for (int x = 0; x < 320; x++)
 	{
-		pixel_t *cur = fb;
-		fb += pitch / sizeof(pixel_t);
-		uint32_t cur_off = line_offsets[y];
-		if (video->regs[S32X_VID_SHIFT] & 1) {
-			cur_off += 1;
-			cur_off &= 0x1FFFF;
-		}
-		for (int x = 0; x < 320; x++)
-		{
-			*(cur++) = colors[buffer[cur_off++]];
-			cur_off &= 0x1FFFF;
-		}
+		*(cur++) = colors[buffer[cur_off++]];
+		cur_off &= 0x1FFFF;
 	}
 }
 
-static void s32x_fb_debug_rle(pixel_t *fb, uint32_t pitch, s32x_video *video, uint8_t *buffer, uint16_t vblank_start, pixel_t *colors, uint32_t *line_offsets)
+static void s32x_fb_debug_rle(pixel_t *fb, s32x_video *video, uint8_t *buffer, pixel_t *colors, uint32_t line_offset)
 {
-	//TODO: implement me
+	uint32_t count = 0;
+	uint8_t *cur = buffer + line_offset;
+	pixel_t color = 0;
+	for (int x = 0; x < 320; x++)
+	{
+		if (!count) {
+			count = *(cur++) + 1;
+			color = colors[*(cur++)];
+		}
+		*(fb++) = color;
+		count--;
+	}
 }
 
-static void s32x_fb_debug_direct(pixel_t *fb, uint32_t pitch, s32x_video *video, uint8_t *buffer, uint16_t vblank_start, uint32_t *line_offsets)
+static void s32x_fb_debug_direct(pixel_t *fb, s32x_video *video, uint8_t *buffer, uint32_t line_offset)
 {
 	//TODO: display offscreen portions with a scroll rect like for MD VDP planes
 	//TODO: display offscreen portions with a scroll rect like for MD VDP planes
-	for (int y = 0; y < vblank_start; y++)
+	pixel_t *cur = fb;
+	uint32_t cur_off = line_offset;
+	for (int x = 0; x < 320; x++)
 	{
-		pixel_t *cur = fb;
-		fb += pitch / sizeof(pixel_t);
-		uint32_t cur_off = line_offsets[y];
-		for (int x = 0; x < 320; x++)
-		{
-			uint16_t color = buffer[cur_off++] << 8;
-			cur_off &= 0x1FFFF;
-			color |= buffer[cur_off++];
-			*(cur++) = render_map_color(color << 3 & 0xF8, color >> 2 & 0xF8, color >> 7 & 0xF8);
-			cur_off &= 0x1FFFF;
-		}
+		uint16_t color = buffer[cur_off++] << 8;
+		cur_off &= 0x1FFFF;
+		color |= buffer[cur_off++];
+		*(cur++) = render_map_color(color << 3 & 0xF8, color >> 2 & 0xF8, color >> 7 & 0xF8);
+		cur_off &= 0x1FFFF;
 	}
 }
 
 static void s32x_fb_debug_one(pixel_t *fb, uint32_t pitch, s32x_video *video, uint8_t *buffer)
 {
 	pixel_t colors[256];
+	for (int i = 0; i < 256; i++)
+	{
+		uint16_t color = video->palette[i];
+		colors[i] = render_map_color(color << 3 & 0xF8, color >> 2 & 0xF8, color >> 7 & 0xF8);
+	}
 	pixel_t black = render_map_color(0, 0, 0);
 	uint32_t line_offsets[240];
-	int vblank_start;
-	if (!(video->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL) && (video->regs[S32X_VID_MODE] & S32X_VID_BIT_V240)) {
-		vblank_start = 240;
-	} else {
-		vblank_start = 224;
-	}
-	for (int i = 0; i < vblank_start; i++)
+	for (int y = 0; y < video->vblank_start; y++)
 	{
-		line_offsets[i] = buffer[i << 1] << 9 | buffer[i << 1 | 1] << 1;
-	}
-	switch (video->regs[S32X_VID_MODE] & S32X_VID_MODE_MASK)
-	{
-	case S32X_VID_MODE_BLANK:
-		break;
-	case S32X_VID_MODE_INDEXED:
-	case S32X_VID_MODE_RLE:
-		for (int i = 0; i < 256; i++)
+		uint32_t line_offset = buffer[y << 1] << 9 | buffer[y << 1 | 1] << 1;
+		switch (video->param_latch[y] & S32X_VID_MODE_MASK)
 		{
-			uint16_t color = video->palette[i];
-			colors[i] = render_map_color(color << 3 & 0xF8, color >> 2 & 0xF8, color >> 7 & 0xF8);
+		case S32X_VID_MODE_BLANK:
+			break;
+		case S32X_VID_MODE_INDEXED:
+			s32x_fb_debug_indexed(fb, video, buffer, colors, line_offset);
+			break;
+		case S32X_VID_MODE_RLE:
+			s32x_fb_debug_rle(fb, video, buffer, colors, line_offset);
+			break;
+		case S32X_VID_MODE_DIRECT:
+			s32x_fb_debug_direct(fb, video, buffer, line_offset);
+			break;
 		}
-		if ((video->regs[S32X_VID_MODE] & S32X_VID_MODE_MASK) == S32X_VID_MODE_INDEXED) {
-			s32x_fb_debug_indexed(fb, pitch, video, buffer, vblank_start, colors, line_offsets);
-		} else {
-			s32x_fb_debug_rle(fb, pitch, video, buffer, vblank_start, colors, line_offsets);
-		}
-		break;
-	case S32X_VID_MODE_DIRECT:
-		s32x_fb_debug_direct(fb, pitch, video, buffer, vblank_start, line_offsets);
-		break;
+		fb += pitch / sizeof(pixel_t);
 	}
 }
 
