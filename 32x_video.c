@@ -79,7 +79,7 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 		while (rest >= MCLKS_PIXEL) {
 			if (vid->hcounter < HSYNC_START) {
 				uint16_t new = vid->hcounter + rest / MCLKS_PIXEL;
-				if (vid->hcounter < HBLANK_START && new >= HBLANK_START && (vid->hen || vid->vcounter < (vid->vblank_start - 1) || vid->vcounter == (frame_end - 1))) {
+				if (vid->hcounter < HBLANK_START && new >= HBLANK_START && (vid->hen || vid->vcounter < vid->vblank_start || vid->vcounter == (frame_end - 1))) {
 					if (vid->hint_counter) {
 						vid->hint_counter--;
 					} else {
@@ -517,21 +517,13 @@ static uint32_t cycles_to_pen(s32x_video *video)
 
 uint32_t s32x_cycles_to_hint(s32x_video *video)
 {
-	uint16_t vblank_start = 224, frame_end;
-	if (!(video->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL)) {
-		frame_end = 313;
-		if (video->regs[S32X_VID_MODE] & S32X_VID_BIT_V240) {
-			vblank_start = 240;
-		}
-	} else {
-		frame_end = 262;
-	}
+	uint16_t frame_end = (video->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL) ? 262 : 313;
 	uint16_t next_hint_line = video->vcounter + video->hint_counter;
 	if (video->hcounter > HBLANK_START) {
 		next_hint_line++;
 	}
 	uint32_t cycles;
-	if ((next_hint_line < vblank_start - 1) || video->hen) {
+	if ((next_hint_line < video->vblank_start && video->vcounter < video->vblank_start) || video->hen || video->vcounter >= frame_end - 1) {
 		cycles = video->hint_counter * MCLKS_LINE;
 	} else {
 		cycles = (video->hint_count + (frame_end - 2 - video->vcounter)) * MCLKS_LINE;
@@ -539,7 +531,7 @@ uint32_t s32x_cycles_to_hint(s32x_video *video)
 			cycles += MCLKS_LINE;
 		}
 	}
-	if (video->hcounter <= HBLANK_START) {
+	if (video->hcounter < HBLANK_START) {
 		//just add cycles left to HBLANK_START
 		return cycles + (HBLANK_START - video->hcounter) * MCLKS_PIXEL;
 	} else if (video->hcounter <= HSYNC_START) {
