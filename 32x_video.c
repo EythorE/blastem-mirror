@@ -241,7 +241,7 @@ static void s32x_composite_indexed_h32(s32x_video *vid, pixel_t *output, uint8_t
 			uint32_t h32_pos = (dst - output) * 0x40000 / 5;
 			uint32_t base_index = h32_pos >> 16;
 			h32_pos &= 0xFFFF;
-			if (h32_pos > 0xE000) {
+			if (h32_pos >= 0xF000) {
 				base_index++;
 			} else if (h32_pos >= 0x1000) {
 				//mix
@@ -304,7 +304,7 @@ static void s32x_composite_direct_h32(s32x_video *vid, pixel_t *output, uint8_t 
 			uint32_t h32_pos = (dst - output) * 0x40000 / 5;
 			uint32_t base_index = h32_pos >> 16;
 			h32_pos &= 0xFFFF;
-			if (h32_pos > 0xE000) {
+			if (h32_pos >= 0xF000) {
 				base_index++;
 			} else if (h32_pos >= 0x1000) {
 				uint8_t first_opaque = compositebuf[base_index] & 0xF;
@@ -373,7 +373,7 @@ static void s32x_composite_rle_h32(s32x_video *vid, pixel_t *output, uint8_t *co
 			uint32_t h32_pos = (output - start) * 0x40000 / 5;
 			uint32_t base_index = h32_pos >> 16;
 			h32_pos &= 0xFFFF;
-			if (h32_pos > 0xE000) {
+			if (h32_pos >= 0xF000) {
 				base_index++;
 			} else if (h32_pos >= 0x1000) {
 				//mix
@@ -391,7 +391,7 @@ static void s32x_composite_rle_h32(s32x_video *vid, pixel_t *output, uint8_t *co
 				continue;
 			}
 			if (compositebuf[base_index] & 0xF) {
-				*output = output[base_index];
+				*output = md_layer[base_index];
 			} else {
 				*output = map_32x_color(color);
 			}
