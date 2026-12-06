@@ -538,9 +538,17 @@ static void gl_setup()
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
 	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(element_data), element_data, GL_STATIC_DRAW);
 	def.ptrval = "default.v.glsl";
-	vshader = load_shader(tern_find_path_default(config, "video\0vertex_shader\0", def, TVAL_PTR).ptrval, GL_VERTEX_SHADER);
+	char *vshader_name = tern_find_path_default(config, "video\0vertex_shader\0", def, TVAL_PTR).ptrval;
+	vshader = load_shader(vshader_name, GL_VERTEX_SHADER);
+	if (!vshader && vshader_name != def.ptrval) {
+		vshader = load_shader(def.ptrval, GL_VERTEX_SHADER);
+	}
 	def.ptrval = "default.f.glsl";
-	fshader = load_shader(tern_find_path_default(config, "video\0fragment_shader\0", def, TVAL_PTR).ptrval, GL_FRAGMENT_SHADER);
+	char *fshader_name = tern_find_path_default(config, "video\0fragment_shader\0", def, TVAL_PTR).ptrval;
+	fshader = load_shader(fshader_name, GL_FRAGMENT_SHADER);
+	if (!fshader && fshader_name != def.ptrval) {
+		fshader = load_shader(def.ptrval, GL_FRAGMENT_SHADER);
+	}
 	program = glCreateProgram();
 	glAttachShader(program, vshader);
 	glAttachShader(program, fshader);

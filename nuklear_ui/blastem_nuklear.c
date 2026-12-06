@@ -2207,6 +2207,8 @@ void view_video_settings(struct nk_context *context)
 	if(!progs) {
 		progs = get_shader_list(&num_progs);
 		prog_names = calloc(num_progs, sizeof(char*));
+		selected_prog = num_progs;
+		uint32_t default_prog = 0;
 		for (uint32_t i = 0; i < num_progs; i++)
 		{
 			prog_names[i] = basename_no_extension(progs[i].fragment);;
@@ -2222,7 +2224,13 @@ void view_video_settings(struct nk_context *context)
 				tern_find_path_default(config, "video\0fragment_shader\0", (tern_val){.ptrval = "default.f.glsl"}, TVAL_PTR).ptrval
 			)) {
 				selected_prog = i;
+			} else if (!strcmp(progs[i].fragment, "default.f.glsl")) {
+				default_prog = i;
 			}
+		}
+		if (selected_prog == num_progs) {
+			// config is pointed at a shader that is missing
+			selected_prog = default_prog;
 		}
 	}
 	uint32_t width = render_width();
