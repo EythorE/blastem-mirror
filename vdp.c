@@ -3083,7 +3083,7 @@ static void advance_output_line(vdp_context *context)
 				uint32_t mix = h32_pos & 0xFFFF;
 				if (mix < 0x1000) {
 					*dst = output[base_index];
-				} else if (mix > 0xE000) {
+				} else if (mix >= 0xF000) {
 					*dst = output[base_index + 1];
 				} else {
 					*dst = mix_colors(output[base_index], output[base_index + 1], mix);
@@ -5520,9 +5520,8 @@ static void vdp_inactive(vdp_context *context, uint32_t target_cycles, uint8_t i
 				}
 				*(dst++) = context->colors[pixel];
 				if ((dst - context->output) == (context->done_composite - context->compositebuf)) {
+					memset(context->done_composite, 0, sizeof(context->compositebuf) - (context->done_composite - context->compositebuf));
 					context->done_composite = NULL;
-					//TODO: mix 32X output before clear
-					memset(context->compositebuf, 0, sizeof(context->compositebuf));
 				}
 			} else {
 				*(dst++) = bg_color;
@@ -5536,9 +5535,8 @@ static void vdp_inactive(vdp_context *context, uint32_t target_cycles, uint8_t i
 					}
 					*(dst++) = context->colors[pixel];
 					if ((dst - context->output) == (context->done_composite - context->compositebuf)) {
+						memset(context->done_composite, 0, sizeof(context->compositebuf) - (context->done_composite - context->compositebuf));
 						context->done_composite = NULL;
-						//TODO: mix 32X output before clear
-						memset(context->compositebuf, 0, sizeof(context->compositebuf));
 					}
 				} else {
 					*(dst++) = bg_color;
