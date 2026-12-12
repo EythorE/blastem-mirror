@@ -352,7 +352,7 @@ ifneq ($(OS),Windows)
 ALL+= termhelper
 endif
 DISOBJS:=dis.o disasm.o backend.o 68kinst.o tern.o vos_program_module.o util.o
-ZDISOBJS:=zdis.o z80inst.o tern.o util.o
+ZDISOBJS:=zdis.o disasm.o backend.o z80inst.o tern.o util.o
 MTESTOBJS:=trans.o serialize.o $(M68KOBJS) $(TRANSOBJS) util.o
 ZTESTOBJS:=ztestrun.o serialize.o $(Z80OBJS) $(TRANSOBJS) util.o
 CPMOBJS:=blastcpm.o util.o serialize.o $(Z80OBJS) $(TRANSOBJS)

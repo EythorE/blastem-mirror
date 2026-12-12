@@ -131,7 +131,7 @@ void process_address_def(disasm_context *context, char *def_str)
 		case 'f':
 		case 's': // alias for 'f' to avoid hex parsing ambiguities
 		case 'p': is_pointer = 1;
-		case 'l': el_size = 4; break;
+		case 'l': el_size = is_pointer ? context->address_size : 4; break;
 		case 'm':
 			end++;
 			comment_end = end;
@@ -575,6 +575,7 @@ disasm_context *create_68000_disasm(void)
 {
 	disasm_context *context = calloc(1, sizeof(disasm_context));
 	context->address_mask = 0xFFFFFF;
+	context->address_size = 4;
 	context->invalid_inst_addr_mask = 1;
 	context->visit_preshift = 1;
 	return context;
@@ -584,6 +585,7 @@ disasm_context *create_z80_disasm(void)
 {
 	disasm_context *context = calloc(1, sizeof(disasm_context));
 	context->address_mask = 0xFFFF;
+	context->address_size = 2;
 	context->invalid_inst_addr_mask = 0;
 	context->visit_preshift = 0;
 	return context;
@@ -593,6 +595,7 @@ disasm_context *create_upd78k2_disasm(void)
 {
 	disasm_context *context = calloc(1, sizeof(disasm_context));
 	context->address_mask = 0xFFFF;
+	context->address_size = 2;
 	context->invalid_inst_addr_mask = 0;
 	context->visit_preshift = 0;
 	return context;
@@ -602,6 +605,7 @@ disasm_context *create_sh2_disasm(void)
 {
 	disasm_context *context = calloc(1, sizeof(disasm_context));
 	context->address_mask = 0x7FFFFFF;
+	context->address_size = 4;
 	context->invalid_inst_addr_mask = 1;
 	context->visit_preshift = 1;
 	return context;

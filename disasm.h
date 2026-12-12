@@ -23,6 +23,7 @@ typedef struct {
 	uint8_t       *visited;
 	deferred_addr *deferred;
 	uint32_t      address_mask;
+	uint32_t      address_size;
 	uint32_t      invalid_inst_addr_mask;
 	uint32_t      visit_preshift;
 } disasm_context;
