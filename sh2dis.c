@@ -60,6 +60,31 @@ void expect_error(int expect)
 	}
 }
 
+void usage()
+{
+	puts(
+		"Usage: sh2dis [OPTS] FILE [ADDRESS_DEFS]\n"
+		"Disassembles SH2 code\n\n"
+		"Options:\n"
+		"  -h               Show this text\n"
+		"  -l               Format output with labels\n"
+		"  -a               In label mode, causes a comment to be appended with the original address\n"
+		"  -o               Only start disassembling via addresses provided on command line or via -f flag.\n"
+		"  -s STARTOFF      Assume input file starts at address STARTOFF instead of 0\n"
+		"  -f ADDRESS_FILE  Read address definitions from ADDRESS_FILE, one per line\n\n"
+		"Address definitions have the format ADDRESS[[t]TYPE[COUNT]][=LABEL] where ADDRESS is the address in hex\n"
+		"TYPE can be one of the following:\n"
+		"  b or y: byte data (y avoids confusion with the hex digits of the address)\n"
+		"  w: word data\n"
+		"  l: longword data\n"
+		"  p: poinger to data\n"
+		"  f or s: pointer to function\n"
+		"  m: comment, everything following 'm' until an '=' or end of line will be inserted as a comment\n"
+		"If TYPE is prefixed by 't', then it defines a table with COUNT entries and COUNT must be provided"
+	);
+	exit(0);
+}
+
 int main(int argc, char **argv)
 {
 	sh2_inst inst;
@@ -81,6 +106,8 @@ int main(int argc, char **argv)
 			case 'o': only = 1; break;
 			case 's': expect = XPCT_STARTOFF; break;
 			case 'f': expect = XPCT_ADDRLOG; break;
+			case 'h':
+				usage();
 			}
 		} else if (expect != XPCT_NONE) {
 			FILE *f;
@@ -111,6 +138,9 @@ int main(int argc, char **argv)
 		}
 	}
 	expect_error(expect);
+	if (!fname) {
+		usage();
+	}
 	FILE *f = fopen(fname, "rb");
 	long filesize = file_size(f);
 	long words = (filesize + 1) >> 1;
@@ -340,7 +370,7 @@ int main(int argc, char **argv)
 							{
 								printf("%s:\n", label->labels[i]);
 							}
-						} else {
+						} else if (label->referenced) {
 							printf("ADR_%X:\n", label->full_address);
 						}
 						if (label->data_size) {
@@ -348,6 +378,7 @@ int main(int argc, char **argv)
 							for (uint32_t i = 0; i < label->data_count;)
 							{
 								printf("\t.%s ", label->data_size < 2 ? "byte" : label->data_size < 4 ? "word" : "long");
+								uint32_t line_start_address = address;
 								for (uint32_t j = 0; j < els_per_line && i < label->data_count; i++,j++)
 								{
 									uint32_t val = fetch(address & ~1, &rom);
@@ -370,7 +401,16 @@ int main(int argc, char **argv)
 										printf(fmt, val);
 									}
 									if (j == els_per_line - 1 || i == label->data_count - 1) {
-										puts("");
+										if (addr && label->comment) {
+											printf("\t!%X -- %s\n", line_start_address, label->comment);
+										} else if (addr) {
+											printf("\t!%X\n", line_start_address);
+										} else if (label->comment) {
+											printf("\t!%s\n", label->comment);
+										} else {
+											puts("");
+										}
+										line_start_address = address + label->data_size;
 									} else {
 										fputs(", ", stdout);
 									}
@@ -387,8 +427,12 @@ int main(int argc, char **argv)
 						}
 						inst = sh2_decode(fetch(address, &rom));
 						sh2_disasm(disbuf, inst, address, context);
-						if (addr) {
+						if (addr && label && label->comment) {
+							printf("\t%s\t!%X -- %s\n", disbuf, address, label->comment);
+						} else if (addr) {
 							printf("\t%s\t!%X\n", disbuf, address);
+						} else if (label && label->comment) {
+							printf("\t%s\t!%s\n", disbuf, label->comment);
 						} else {
 							printf("\t%s\n", disbuf);
 						}

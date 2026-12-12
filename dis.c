@@ -74,6 +74,35 @@ void print_label_def(char *key, tern_val val, uint8_t valtype, void *data)
 	}
 }
 
+void usage()
+{
+		puts(
+		"Usage: dis [OPTS] FILE [ADDRESS_DEFS]\n"
+		"Disassembles Motorla 68K code\n\n"
+		"Options:\n"
+		"  -h               Show this text\n"
+		"  -l               Format output with labels\n"
+		"  -a               In label mode, causes a comment to be appended with the original address\n"
+		"  -o               Only start disassembling via addresses provided on command line or via -f flag.\n"
+		"  -s STARTOFF      Assume input file starts at address STARTOFF instead of 0\n"
+		"  -f ADDRESS_FILE  Read address definitions from ADDRESS_FILE, one per line\n"
+		"  -c               Forces label generation for Sega/Mega CD registers\n"
+		"  -m               Specifies main CPU disassembly when either -c is specified or FILE is a Sega CD image\n"
+		"  -v               FILE is a Stratus VOS program module\n"
+		"  -r               Add a label for the reset entrypoint in a VOS program module\n\n"
+		"Address definitions have the format ADDRESS[[t]TYPE[COUNT]][=LABEL] where ADDRESS is the address in hex\n"
+		"TYPE can be one of the following:\n"
+		"  b or y: byte data (y avoids confusion with the hex digits of the address)\n"
+		"  w: word data\n"
+		"  l: longword data\n"
+		"  p: poinger to data\n"
+		"  f or s: pointer to function\n"
+		"  m: comment, everything following 'm' until an '=' or end of line will be inserted as a comment\n"
+		"If TYPE is prefixed by 't', then it defines a table with COUNT entries and COUNT must be provided"
+	);
+	exit(0);
+}
+
 int main(int argc, char ** argv)
 {
 	long filesize;
@@ -88,11 +117,14 @@ int main(int argc, char ** argv)
 
 	uint32_t address_off = 0, address_end;
 	uint8_t do_cd_labels = 0, main_cpu = 0;
-	for(uint8_t opt = 2; opt < argc; ++opt) {
+	char *fname = NULL;
+	for(uint8_t opt = 1; opt < argc; ++opt) {
 		if (argv[opt][0] == '-') {
 			FILE * address_log;
 			switch (argv[opt][1])
 			{
+			case 'h':
+				usage();
 			case 'l':
 				labels = 1;
 				break;
@@ -140,11 +172,16 @@ int main(int argc, char ** argv)
 				}
 				fclose(address_log);
 			}
+		} else if (!fname) {
+			fname = argv[opt];
 		} else {
 			process_address_def(context, argv[opt]);
 		}
 	}
-	FILE * f = fopen(argv[1], "rb");
+	if (!fname) {
+		usage();
+	}
+	FILE * f = fopen(fname, "rb");
 	fseek(f, 0, SEEK_END);
 	filesize = ftell(f);
 	fseek(f, 0, SEEK_SET);
@@ -429,7 +466,7 @@ int main(int argc, char ** argv)
 						{
 							printf("%s:\n", label->labels[i]);
 						}
-					} else {
+					} else if (label->referenced) {
 						printf("ADR_%X:\n", label->full_address);
 					}
 					if (label->data_size) {
@@ -437,6 +474,7 @@ int main(int argc, char ** argv)
 						for (uint32_t i = 0; i < label->data_count;)
 						{
 							printf("\tdc.%c ", label->data_size < 2 ? 'b' : label->data_size < 4 ? 'w' : 'l');
+							uint32_t line_start_address = address;
 							for (uint32_t j = 0; j < els_per_line && i < label->data_count; i++,j++)
 							{
 								uint32_t val = fetch(address & ~1, &rom);
@@ -459,7 +497,16 @@ int main(int argc, char ** argv)
 									printf(fmt, val);
 								}
 								if (j == els_per_line - 1 || i == label->data_count - 1) {
-									puts("");
+									if (addr && label->comment) {
+										printf("\t;%X -- %s\n", line_start_address, label->comment);
+									} else if (addr) {
+										printf("\t;%X\n", line_start_address);
+									} else if (label->comment) {
+										printf("\t!%s\n", label->comment);
+									} else {
+										puts("");
+									}
+									line_start_address = address + label->data_size;
 								} else {
 									fputs(", ", stdout);
 								}
@@ -476,8 +523,12 @@ int main(int argc, char ** argv)
 					}
 					uint32_t after = m68k_decode(fetch, &rom, &instbuf, address);
 					m68k_disasm_labels(&instbuf, disbuf, context);
-					if (addr) {
+					if (addr && label && label->comment) {
+						printf("\t%s\t;%X -- %s\n", disbuf, instbuf.address, label->comment);
+					} else if (addr) {
 						printf("\t%s\t;%X\n", disbuf, instbuf.address);
+					} else if (label && label->comment) {
+						printf("\t%s\t;%s\n", disbuf, label->comment);
 					} else {
 						printf("\t%s\n", disbuf);
 					}

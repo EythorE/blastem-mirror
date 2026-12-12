@@ -107,10 +107,10 @@ void defer_disasm(disasm_context *context, uint32_t address)
 	defer_disasm_label(context, address, NULL);
 }
 
-void process_address_def(disasm_context *context, char *def)
+void process_address_def(disasm_context *context, char *def_str)
 {
 	char *end;
-	uint32_t address = strtol(def, &end, 16);
+	uint32_t address = strtol(def_str, &end, 16);
 	if (*end == '=') {
 		defer_disasm(context, address);
 		add_label(context, strip_ws(end+1), address);
@@ -120,17 +120,32 @@ void process_address_def(disasm_context *context, char *def)
 			is_table = 1;
 			end++;
 		}
-		uint8_t el_size, is_pointer = 0;;
+		char *comment_end;
+		uint8_t el_size, is_pointer = 0;
+		label_def *def;
 		switch (*end)
 		{
-		case 'y':
+		case 'y': // alias for 'b' to avoid hex parsing ambiguities
 		case 'b': el_size = 1; break;
 		case 'w': el_size = 2; break;
 		case 'f':
+		case 's': // alias for 'f' to avoid hex parsing ambiguities
 		case 'p': is_pointer = 1;
 		case 'l': el_size = 4; break;
+		case 'm':
+			end++;
+			comment_end = end;
+			while (*comment_end && *comment_end != '=' && *comment_end != '\n' && *comment_end != '\r')
+			{
+				comment_end++;
+			}
+			def = *comment_end == '=' ? add_label(context, strip_ws(comment_end+1), address) : add_find_label(context, address);
+			def->comment = calloc(comment_end - end + 1, 1);
+			memcpy(def->comment, end, comment_end - end);
+			def->comment[comment_end - end] = 0;
+			return;
 		default:
-			fprintf(stderr, "Invalid character %c in address definition %s\n", *end, def);
+			fprintf(stderr, "Invalid character %c in address definition %s\n", *end, def_str);
 			exit(1);
 		}
 		uint32_t count = 1;
@@ -138,15 +153,15 @@ void process_address_def(disasm_context *context, char *def)
 		if (is_table) {
 			count = strtol(end + 1, &count_end, 10);
 			if (count_end == end + 2) {
-				fprintf(stderr, "Table address definition %s missing count\n", def);
+				fprintf(stderr, "Table address definition %s missing count\n", def_str);
 				exit(1);
 			}
 		}
-		label_def *def = *count_end == '=' ? add_label(context, strip_ws(count_end+1), address) : reference(context, address);
+		def = *count_end == '=' ? add_label(context, strip_ws(count_end+1), address) : reference(context, address);
 		def->data_count = count;
 		def->data_size = el_size;
 		def->is_pointer = is_pointer;
-		if (*end == 'f') {
+		if (*end == 'f' || *end == 's') {
 			defer_disasm_label(context, address, def);
 		} else {
 			visit(context, address);

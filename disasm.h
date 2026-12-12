@@ -7,6 +7,7 @@
 
 typedef struct {
 	char     **labels;
+	char     *comment;
 	uint32_t num_labels;
 	uint32_t storage;
 	uint32_t full_address;
