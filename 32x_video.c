@@ -133,13 +133,13 @@ void s32x_video_run(s32x_video *vid, uint32_t target)
 					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
 					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
 				}
-				for (uint16_t i = 0, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start; i <= end; i++)
+				for (uint16_t i = 0, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start - 1; i <= end; i++)
 				{
 					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
 					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
 				}
 			} else {
-				for (uint16_t i = line_start + 1, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start; i <= end; i++)
+				for (uint16_t i = line_start + 1, end = vid->vcounter < vblank_start ? vid->vcounter : vblank_start - 1; i <= end; i++)
 				{
 					vid->param_latch[i] = vid->regs[S32X_VID_MODE] & (S32X_VID_MODE_MASK | S32X_VID_BIT_PRI);
 					vid->param_latch[i] |= vid->regs[S32X_VID_SHIFT] << 8;
