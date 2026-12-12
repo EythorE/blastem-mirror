@@ -482,19 +482,16 @@ uint16_t s32x_video_sh2_read(uint32_t address, s32x_video *video)
 uint32_t s32x_cycles_to_vblank(s32x_video *video)
 {
 	uint32_t cycles;
-	uint16_t vblank_start = 224, frame_end;
+	uint16_t frame_end;
 	if (!(video->regs[S32X_VID_MODE] & S32X_VID_BIT_PAL)) {
 		frame_end = 313;
-		if (video->regs[S32X_VID_MODE] & S32X_VID_BIT_V240) {
-			vblank_start = 240;
-		}
 	} else {
 		frame_end = 262;
 	}
-	if (video->vcounter < vblank_start) {
-		cycles = (vblank_start - 1 - video->vcounter) * MCLKS_LINE;
+	if (video->vcounter < video->vblank_start) {
+		cycles = (video->vblank_start - 1 - video->vcounter) * MCLKS_LINE;
 	} else {
-		cycles = (vblank_start - 1 + frame_end - video->vcounter) * MCLKS_LINE;
+		cycles = (video->vblank_start - 1 + frame_end - video->vcounter) * MCLKS_LINE;
 	}
 	if (video->hcounter <= HSYNC_START) {
 		cycles += 3420 - video->hcounter * MCLKS_PIXEL;
