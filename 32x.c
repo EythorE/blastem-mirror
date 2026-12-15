@@ -1537,8 +1537,8 @@ void free_32x(s32x *mars)
 	s32x_video_free(&mars->video);
 	sh7095_free(mars->sub);
 	sh7095_free(mars->main);
-	aligned_free(mars->main->opts->gen.memmap[5].buffer);
-	aligned_free(mars->sub->opts->gen.memmap[5].buffer);
+	aligned_free(mars->main->opts->gen.memmap[mars->main->opts->gen.memmap_chunks - 1].buffer);
+	aligned_free(mars->sub->opts->gen.memmap[mars->main->opts->gen.memmap_chunks - 1].buffer);
 	free(mars->main->opts);
 	free(mars->sub->opts);
 	sh2_free(mars->main);
