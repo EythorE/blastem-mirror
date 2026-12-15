@@ -2928,7 +2928,7 @@ void z80_map_native_address(z80_context * context, uint32_t address, uint8_t * n
 	memmap_chunk const *mem_chunk = find_map_chunk(address, &opts->gen, MMAP_CODE, &meta_off);
 	if (mem_chunk) {
 		if (mem_chunk->flags & MMAP_CODE) {
-			uint32_t masked = (address & mem_chunk->mask);
+			uint32_t masked = (address - mem_chunk->start) & mem_chunk->mask;
 			uint32_t final_off = masked + meta_off;
 			uint32_t ram_flags_off = final_off >> (opts->gen.ram_flags_shift + 3);
 			context->ram_code_flags[ram_flags_off] |= 1 << ((final_off >> opts->gen.ram_flags_shift) & 7);
@@ -2940,7 +2940,7 @@ void z80_map_native_address(z80_context * context, uint32_t address, uint8_t * n
 			opts->gen.ram_inst_sizes[slot][final_off % 1024] = native_size;
 
 			//TODO: Deal with case in which end of instruction is in a different memory chunk
-			masked = (address + size - 1) & mem_chunk->mask;
+			masked = (address - mem_chunk->start + size - 1) & mem_chunk->mask;
 			final_off = masked + meta_off;
 			ram_flags_off = final_off >> (opts->gen.ram_flags_shift + 3);
 			context->ram_code_flags[ram_flags_off] |= 1 << ((final_off >> opts->gen.ram_flags_shift) & 7);
@@ -3025,34 +3025,75 @@ void z80_invalidate_code_range(z80_context *context, uint32_t start, uint32_t en
 {
 	z80_options *opts = context->options;
 	native_map_slot * native_code_map = opts->gen.native_code_map;
-	memmap_chunk const *mem_chunk = find_map_chunk(start, &opts->gen, 0, NULL);
-	if (mem_chunk) {
-		//calculate the lowest alias for this address
-		start = mem_chunk->start + ((start - mem_chunk->start) & mem_chunk->mask);
-	}
-	mem_chunk = find_map_chunk(end, &opts->gen, 0, NULL);
+	memmap_chunk const *mem_chunk = find_map_chunk(end, &opts->gen, 0, NULL);
 	if (mem_chunk) {
 		//calculate the lowest alias for this address
 		end = mem_chunk->start + ((end - mem_chunk->start) & mem_chunk->mask);
 	}
-	uint32_t start_chunk = start / NATIVE_CHUNK_SIZE, end_chunk = end / NATIVE_CHUNK_SIZE;
-	for (uint32_t chunk = start_chunk; chunk <= end_chunk; chunk++)
+	uint32_t ram_flag_base;
+	mem_chunk = find_map_chunk(start, &opts->gen, MMAP_CODE, &ram_flag_base);
+	if (mem_chunk) {
+		//calculate the lowest alias for this address
+		start = mem_chunk->start + ((start - mem_chunk->start) & mem_chunk->mask);
+	}
+	for (uint32_t cur = start; cur < end;)
 	{
-		if (native_code_map[chunk].base) {
-			uint32_t start_offset = chunk == start_chunk ? start % NATIVE_CHUNK_SIZE : 0;
-			uint32_t end_offset = chunk == end_chunk ? end % NATIVE_CHUNK_SIZE : NATIVE_CHUNK_SIZE;
-			for (uint32_t offset = start_offset; offset < end_offset; offset++)
+		if (!mem_chunk || cur >= mem_chunk->end) {
+			mem_chunk = find_map_chunk(cur, &opts->gen, MMAP_CODE, &ram_flag_base);
+		}
+		if (!mem_chunk) {
+			cur++;
+			continue;
+		}
+		if (!(mem_chunk->flags & MMAP_CODE)) {
+			debug_message("z80_invalidate_code_range %04X - %04X, chunk with start %X lacks MMAP_CODE!\n", start, end, mem_chunk->start);
+			cur = mem_chunk->end;
+			continue;
+		}
+		uint32_t chunk_size = mem_chunk->end - mem_chunk->start;
+		uint32_t offset = (cur - mem_chunk->start) & mem_chunk->mask;
+		uint32_t end_offset = chunk_size < mem_chunk->mask ? chunk_size : mem_chunk->mask + 1;
+		if (end_offset + mem_chunk->start > end) {
+			end_offset = (end - mem_chunk->start) & mem_chunk->mask;
+		}
+		while ( offset < end_offset)
+		{
+			uint32_t total_off = ram_flag_base + offset;
+			uint32_t shifted = total_off >> opts->gen.ram_flags_shift;
+			uint32_t byte_select = shifted >> 3;
+			uint32_t bit_select = 1 << (shifted & 7);
+			uint32_t after = ((shifted + 1) << opts->gen.ram_flags_shift) - ram_flag_base;
+			if (!(context->ram_code_flags[byte_select] & bit_select)) {
+				//no code in the entire region covered by this bit
+				offset = after;
+				continue;
+			}
+			uint32_t mask = (1 << opts->gen.ram_flags_shift) - 1;
+			if (!(total_off & mask) && after <= end_offset) {
+				//we're going nto invalidate all the code covered by this bit
+				//clear it so we don't have to invalidate it again until it's retranslated
+				context->ram_code_flags[byte_select] &= ~bit_select;
+			}
+			if (after > end_offset) {
+				after = end_offset;
+			}
+			for (; offset < after; offset++)
 			{
-				if (native_code_map[chunk].offsets[offset] != INVALID_OFFSET && native_code_map[chunk].offsets[offset] != EXTENSION_WORD) {
-					code_info code;
-					code.cur = native_code_map[chunk].base + native_code_map[chunk].offsets[offset];
-					code.last = code.cur + 32;
-					code.stack_off = 0;
-					mov_ir(&code, chunk * NATIVE_CHUNK_SIZE + offset, opts->gen.scratch1, SZ_D);
-					call(&code, opts->retrans_stub);
+				uint32_t chunk = (mem_chunk->start + offset) / NATIVE_CHUNK_SIZE;
+				if (native_code_map[chunk].base) {
+					uint32_t chunk_offset = (mem_chunk->start + offset) % NATIVE_CHUNK_SIZE;
+					if (native_code_map[chunk].offsets[chunk_offset] != INVALID_OFFSET && native_code_map[chunk].offsets[chunk_offset] != EXTENSION_WORD) {
+						code_info code;
+						code.cur = native_code_map[chunk].base + native_code_map[chunk].offsets[chunk_offset];
+						code.last = code.cur + 32;
+						code.stack_off = 0;
+						mov_ir(&code, mem_chunk->start + offset, opts->gen.scratch1, SZ_D);
+						call(&code, opts->retrans_stub);
+					}
 				}
 			}
 		}
+		cur = mem_chunk->end;
 	}
 }
 
@@ -3102,23 +3143,6 @@ void * z80_retranslate_inst(uint32_t address, z80_context * context, uint8_t * o
 		code_ptr start = code->cur;
 		deferred_addr * orig_deferred = opts->gen.deferred;
 		translate_z80inst(&instbuf, context, address, 0);
-		/*
-		if ((native_end - dst) <= orig_size) {
-			uint8_t * native_next = z80_get_native_address(context, address + after-inst);
-			if (native_next && ((native_next == orig_start + orig_size) || (orig_size - (native_end - dst)) > 5)) {
-				remove_deferred_until(&opts->gen.deferred, orig_deferred);
-				native_end = translate_z80inst(&instbuf, orig_start, context, address, 0);
-				if (native_next == orig_start + orig_size && (native_next-native_end) < 2) {
-					while (native_end < orig_start + orig_size) {
-						*(native_end++) = 0x90; //NOP
-					}
-				} else {
-					jmp(native_end, native_next);
-				}
-				z80_handle_deferred(context);
-				return orig_start;
-			}
-		}*/
 		z80_map_native_address(context, address, start, after-inst, ZMAX_NATIVE_SIZE);
 		code_info tmp_code = {orig_start, orig_start + 16};
 		jmp(&tmp_code, start);
@@ -3134,6 +3158,15 @@ void * z80_retranslate_inst(uint32_t address, z80_context * context, uint8_t * o
 		code->cur = orig_start;
 		code->last = orig_start + ZMAX_NATIVE_SIZE;
 		translate_z80inst(&instbuf, context, address, 0);
+		uint32_t meta_off;
+		//remark ram_code_flags bit as it may have been cleared during invalidation
+		memmap_chunk const *mem_chunk = find_map_chunk(address, &opts->gen, MMAP_CODE, &meta_off);
+		if (mem_chunk && (mem_chunk->flags & MMAP_CODE)) {
+			uint32_t masked = (address - mem_chunk->start) & mem_chunk->mask;
+			uint32_t final_off = masked + meta_off;
+			uint32_t ram_flags_off = final_off >> (opts->gen.ram_flags_shift + 3);
+			context->ram_code_flags[ram_flags_off] |= 1 << ((final_off >> opts->gen.ram_flags_shift) & 7);
+		}
 		code_info tmp2 = *code;
 		*code = tmp_code;
 		if (!z80_is_terminal(&instbuf)) {
