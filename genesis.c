@@ -198,7 +198,6 @@ void gen_update_z80_bank_pointer(genesis_context *gen)
 	} else {
 		gen->z80->mem_pointers[1] = NULL;
 	}
-	z80_invalidate_code_range(gen->z80, 0x8000, 0xFFFF);
 }
 
 static void bus_arbiter_deserialize(deserialize_buffer *buf, void *vgen)
