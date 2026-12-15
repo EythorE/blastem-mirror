@@ -443,7 +443,7 @@ static void decode_residuals(flac_file *f, flac_subframe *sub, int64_t *coeffici
 		if (rice_param == (1 << rice_param_bits) - 1) {
 			//escape code, residuals are unencoded
 			rice_param = read_bits(f, rice_param_bits);
-			for (uint32_t end = partition ? cur + partition_size : partition_size; cur < end; cur++)
+			for (uint32_t end = (partition + 1) * partition_size; cur < end; cur++)
 			{
 				int64_t prediction = 0;
 				for (uint32_t i = 0; i < order; i++)
@@ -457,7 +457,7 @@ static void decode_residuals(flac_file *f, flac_subframe *sub, int64_t *coeffici
 				sub->decoded[cur] = prediction;
 			}
 		} else {
-			for (uint32_t end = partition ? cur + partition_size : partition_size; cur < end; cur++)
+			for (uint32_t end = (partition + 1) * partition_size; cur < end; cur++)
 			{
 				int64_t prediction = 0;
 				for (uint32_t i = 0; i < order; i++)
@@ -522,6 +522,9 @@ static void decode_subframe(flac_file *f, flac_subframe *sub)
 		}
 	} else if (type & SUBFRAME_LPC) {
 		uint32_t order = (type & 0x1F) + 1;
+		if (order > f->frame_block_size) {
+			order = f->frame_block_size;
+		}
 		for (uint32_t i = 0; i < order; i++)
 		{
 			sub->decoded[i] = signed_sample(sample_bits, read_bits(f, sample_bits), wasted_bits);
@@ -535,6 +538,9 @@ static void decode_subframe(flac_file *f, flac_subframe *sub)
 		decode_residuals(f, sub, prediction_coefficients, order, shift_bits);
 	} else if (type & SUBFRAME_FIXED) {
 		uint32_t order = type & 7;
+		if (order > f->frame_block_size) {
+			order = f->frame_block_size;
+		}
 		for (uint32_t i = 0; i < order; i++)
 		{
 			sub->decoded[i] = signed_sample(sample_bits, read_bits(f, sample_bits), wasted_bits);
