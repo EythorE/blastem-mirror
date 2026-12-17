@@ -78,6 +78,7 @@ regs
 	peripherals 8 512
 	delay_slot 8
 	main 8
+	read_aborted 8
 
 flags
 	Z 0 zero t

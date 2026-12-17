@@ -127,27 +127,39 @@ uint32_t sh2_cache_fill(uint32_t address, sh2_context *sh2, uint32_t tag, uint32
 	}
 	if (lru & 0xB0) {
 		if ((lru & 0x150) == 0x10) {
+			sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x200 + (way_off << 2));
+			if (sh2->read_aborted) {
+				return 0xFFFFFFFF;
+			}
 			sh2->cache_lru[way_off] |= 0x140; //way 2 LRU update
 			sh2->cache_lru[way_off] &= 0x3E0;
 			sh2->cache_address[0x80 | way_off] = tag;
-			sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x200 + (way_off << 2));
 			return sh2->cache[0x200 | (address >> 2 & 0xFF)];
 		} else if ((lru & 0x380) == 0x380) {
+			sh2->burst_read(address & ~0xF, sh2, sh2->cache + (way_off << 2));
+			if (sh2->read_aborted) {
+				return 0xFFFFFFFF;
+			}
 			sh2->cache_lru[way_off] &= 0x70; //way 0 LRU update
 			sh2->cache_address[way_off] = tag;
-			sh2->burst_read(address & ~0xF, sh2, sh2->cache + (way_off << 2));
 			return sh2->cache[address >> 2 & 0xFF];
 		} else {
+			sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x100 + (way_off << 2));
+			if (sh2->read_aborted) {
+				return 0xFFFFFFFF;
+			}
 			sh2->cache_lru[way_off] |= 0x200; //way 1 LRU update
 			sh2->cache_lru[way_off] &= 0x390;
 			sh2->cache_address[0x40 | way_off] = tag;
-			sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x100 + (way_off << 2));
 			return sh2->cache[0x100 | (address >> 2 & 0xFF)];
 		}
 	} else {
+		sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x300 + (way_off << 2));
+		if (sh2->read_aborted) {
+			return 0xFFFFFFFF;
+		}
 		sh2->cache_lru[way_off] |= 0xB0; //way 3 LRU update
 		sh2->cache_address[0xC0 | way_off] = tag;
-		sh2->burst_read(address & ~0xF, sh2, sh2->cache + 0x300 + (way_off << 2));
 		return sh2->cache[0x300 | (address >> 2 & 0xFF)];
 	}
 }

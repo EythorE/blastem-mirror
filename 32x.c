@@ -162,6 +162,7 @@ static void save_sh2_state(s32x *mars, sh2_context *sh2)
 	dst->gbr = sh2->gbr;
 	dst->prefetch_next = sh2->prefetch_next;
 	dst->prefetch_cur = sh2->prefetch_cur;
+	dst->prefetch_full = sh2->prefetch_full;
 	dst->t = sh2->t;
 	dst->s = sh2->s;
 	dst->q = sh2->q;
@@ -185,11 +186,13 @@ static void maybe_restore_sh2(s32x *mars, sh2_context *sh2)
 		sh2->gbr = src->gbr;
 		sh2->prefetch_next = src->prefetch_next;
 		sh2->prefetch_cur = src->prefetch_cur;
+		sh2->prefetch_full = src->prefetch_full;
 		sh2->t = src->t;
 		sh2->s = src->s;
 		sh2->q = src->q;
 		sh2->m = src->m;
 		sh2->delay_slot = src->delay_slot;
+		sh2->read_aborted = 0;
 	}
 }
 
@@ -283,6 +286,7 @@ void main_sh2_next_int(sh2_context *sh2)
 					uint32_t pwm_int_cycle = 0xFFFFFFFF;
 					if (mars->sh2_regs[S32X_SH2_INT_CTRL] & BIT_PWM_INT_EN) {
 						sh2_run(mars->sub, sh2->cycles);
+						maybe_restore_sh2(mars, mars->sub);
 						s32x_pwm_run(mars, sh2->cycles);
 						if (mars->pwm_main_int_pending) {
 							pwm_int_cycle = sh2->cycles;
@@ -461,6 +465,7 @@ uint16_t s32x_sh2_read(uint32_t address, void *vcontext)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (address < 0x0004000 + (S32X_NUM_REGS * 2)) {
 		uint32_t reg = (address & 0xFE) >> 1;
@@ -999,6 +1004,7 @@ void *s32x_sh2_write(uint32_t address, void *vcontext, uint16_t value)
 	if (address < 0x0004000 + (S32X_NUM_REGS * 2)) {
 		if (sh2->main) {
 			sh2_run(mars->sub, sh2->cycles);
+			maybe_restore_sh2(mars, mars->sub);
 		}
 		sh2->cycles += 3 * sh2->opts->gen.clock_divider;
 		uint32_t reg = (address & 0xFE) >> 1;
@@ -1014,6 +1020,7 @@ void *s32x_sh2_write(uint32_t address, void *vcontext, uint16_t value)
 		{
 			if (sh2->main) {
 				sh2_run(mars->sub, sh2->cycles);
+				maybe_restore_sh2(mars, mars->sub);
 			}
 			s32x_video_run(&mars->video, sh2->cycles / 3);
 			uint32_t wait_cycles = s32x_video_sh2_write(address, &mars->video, value);
@@ -1034,6 +1041,7 @@ void *s32x_sh2_write_b(uint32_t address, void *vcontext, uint8_t value)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (address < 0x0004000 + (S32X_NUM_REGS * 2)) {
 		uint32_t reg = (address & 0xFE) >> 1;
@@ -1041,6 +1049,7 @@ void *s32x_sh2_write_b(uint32_t address, void *vcontext, uint8_t value)
 		uint16_t extended;
 		if (sh2->main) {
 			sh2_run(mars->sub, sh2->cycles);
+			maybe_restore_sh2(mars, mars->sub);
 		}
 		sh2->cycles += 3 * sh2->opts->gen.clock_divider;
 		if (address & 1) {
@@ -1061,6 +1070,7 @@ void *s32x_sh2_write_b(uint32_t address, void *vcontext, uint8_t value)
 		{
 			if (sh2->main) {
 				sh2_run(mars->sub, sh2->cycles);
+				maybe_restore_sh2(mars, mars->sub);
 			}
 			s32x_video_run(&mars->video, sh2->cycles / 3);
 			uint32_t wait_cycles = s32x_video_sh2_write_b(address, &mars->video, value);
@@ -1215,6 +1225,7 @@ void *s32x_sh2_fb_write_w(uint32_t address, void *vcontext, uint16_t value)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1232,6 +1243,7 @@ void *s32x_sh2_fb_write_b(uint32_t address, void *vcontext, uint8_t value)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1250,6 +1262,7 @@ uint16_t s32x_sh2_fb_read_w(uint32_t address, void *vcontext)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1266,6 +1279,7 @@ uint8_t s32x_sh2_fb_read_b(uint32_t address, void *vcontext)
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1324,6 +1338,7 @@ void *s32x_sh2_overwrite_write_w(uint32_t address, void *vcontext, uint16_t valu
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1341,6 +1356,7 @@ void *s32x_sh2_overwrite_write_b(uint32_t address, void *vcontext, uint8_t value
 	s32x *mars = sh2->system;
 	if (sh2->main) {
 		sh2_run(mars->sub, sh2->cycles);
+		maybe_restore_sh2(mars, mars->sub);
 	}
 	if (!(mars->regs[S32X_ADAPT_CTRL] & BIT_ADCT_FM)) {
 		sh2->cycles = mars->cur_sh2_target;
@@ -1390,6 +1406,32 @@ void s32x_sh2_write_external_32(uint32_t address, sh2_context *sh2, uint32_t val
 	}
 }
 
+uint16_t s32x_sh2_cart_unmapped(uint32_t address, void *vcontext)
+{
+	sh2_context *sh2 = vcontext;
+	s32x *mars = sh2->system;
+	if (!mars->saved_sh2_state) {
+		sh2->cycles = mars->cur_sh2_target;
+		printf("Read from %X with no cart access!\n", address);
+		save_sh2_state(mars, sh2);
+		sh2->read_aborted = 1;
+	}
+	return 0xFFFF;
+}
+
+uint8_t  s32x_sh2_cart_unmapped_b(uint32_t address, void *vcontext)
+{
+	sh2_context *sh2 = vcontext;
+	s32x *mars = sh2->system;
+	if (!mars->saved_sh2_state) {
+		sh2->cycles = mars->cur_sh2_target;
+		printf("Read from %X with no cart access!\n", address);
+		save_sh2_state(mars, sh2);
+		sh2->read_aborted = 1;
+	}
+	return 0xFF;
+}
+
 //TODO: share these with genesis.c
 #define MCLKS_NTSC 53693175
 #define MCLKS_PAL  53203395
@@ -1404,8 +1446,8 @@ s32x *alloc_32x(system_media *media, uint8_t pal, uint8_t cd_boot, rom_info *inf
 			.read_8 = s32x_sh2_fb_read_b, .write_8 = s32x_sh2_fb_write_b},
 		{0x4020000, 0x4040000, .mask = 0x7FFFFFF, .read_16 = s32x_sh2_fb_read_w, .write_16 = s32x_sh2_overwrite_write_w,
 			.read_8 = s32x_sh2_fb_read_b, .write_8 = s32x_sh2_overwrite_write_b},
-		{0x2000000, 0x2400000, .mask = 0x3FFFFF, .flags = MMAP_READ | MMAP_PTR_IDX | MMAP_AUX_BUFF, .ptr_index = 0,
-			.read_cycles = 6, .write_cycles = 3, .burst_cycles = 6 * 8},
+		{0x2000000, 0x2400000, .mask = 0x3FFFFF, .flags = MMAP_READ | MMAP_PTR_IDX | MMAP_FUNC_NULL, .ptr_index = 0,
+			.read_cycles = 6, .write_cycles = 3, .burst_cycles = 6 * 8, .read_16 = s32x_sh2_cart_unmapped, .read_8 = s32x_sh2_cart_unmapped_b},
 		{0x0004000, 0x0004400, .mask = 0x7FFFFFF, .read_16 = s32x_sh2_read, .write_16 = s32x_sh2_write,
 			.read_8 = s32x_sh2_read_b, .write_8 = s32x_sh2_write_b},
 		{0x0000000, 0x0004000, .mask = 0x7FFFFFF, .flags = MMAP_READ,
