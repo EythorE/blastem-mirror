@@ -432,6 +432,14 @@ static void adjust_int_cycle(m68k_context * context, vdp_context * v_context)
 		}
 
 	}
+	if (gen->mars) {
+		if (context->target_cycle * 3 > gen->mars->main->int_cycle) {
+			context->target_cycle = context->sync_cycle = gen->mars->main->int_cycle / 3;
+		}
+		if (context->target_cycle * 3 > gen->mars->sub->int_cycle) {
+			context->target_cycle = context->sync_cycle = gen->mars->sub->int_cycle / 3;
+		}
+	}
 	/*printf("Cyc: %d, Trgt: %d, Int Cyc: %d, Int: %d, Mask: %X, V: %d, H: %d, HICount: %d, HReg: %d, Line: %d\n",
 		context->cycles, context->target_cycle, context->int_cycle, context->int_num, (context->status & 0x7),
 		v_context->regs[REG_MODE_2] & 0x20, v_context->regs[REG_MODE_1] & 0x10, v_context->hint_counter, v_context->regs[REG_HINT], v_context->cycles / MCLKS_LINE);*/
