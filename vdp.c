@@ -3067,9 +3067,6 @@ static void advance_output_line(vdp_context *context)
 		uint8_t is_h40 = (context->regs[REG_MODE_4] & BIT_H40) != 0;
 		uint8_t did_composite = 0;
 		if (output_line < context->inactive_start) {
-			if (!context->is_threaded_renderer) {
-				s32x_video_run(context->s32x_vid, context->cycles);
-			}
 			did_composite = s32x_video_composite(context->s32x_vid, context->output + BORDER_LEFT + (is_h40 ? 0 : 3), context->compositebuf + BORDER_LEFT + (is_h40 ? 0 : 3), output_line, is_h40);
 		}
 		if (!is_h40 && !did_composite) {

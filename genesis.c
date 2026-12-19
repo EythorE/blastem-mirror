@@ -581,15 +581,15 @@ static m68k_context *sync_components(m68k_context * context, uint32_t address)
 	uint32_t mclks = context->cycles;
 	sync_z80(gen, mclks);
 	sync_sound(gen, mclks);
+	if (gen->mars) {
+		s32x_run(gen->mars, mclks);
+	}
 	vdp_run_context(v_context, mclks);
 	io_run(gen->io.ports, mclks);
 	io_run(gen->io.ports + 1, mclks);
 	io_run(gen->io.ports + 2, mclks);
 	if (gen->expansion) {
 		scd_run(gen->expansion, gen_cycle_to_scd(mclks, gen));
-	}
-	if (gen->mars) {
-		s32x_run(gen->mars, mclks);
 	}
 	if (mclks >= gen->reset_cycle) {
 		gen->reset_requested = 1;
@@ -994,6 +994,9 @@ static m68k_context *int_ack(m68k_context *context)
 	if ((gen->header.type != SYSTEM_PICO && gen->header.type != SYSTEM_COPERA) || context->int_num > 3) {
 		vdp_context * v_context = gen->vdp;
 		//printf("acknowledging %d @ %d:%d, vcounter: %d, hslot: %d\n", context->int_ack, context->cycles, v_context->cycles, v_context->vcounter, v_context->hslot);
+		if (gen->mars) {
+			s32x_run(gen->mars, context->cycles);
+		}
 		vdp_run_context(v_context, context->cycles);
 		vdp_int_ack(v_context);
 	}
