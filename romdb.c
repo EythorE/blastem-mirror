@@ -243,18 +243,21 @@ uint32_t read_ram_header(rom_info *info, uint8_t *rom)
 	uint32_t ram_end = get_u32be(rom + RAM_END);
 	uint32_t ram_flags = info->save_type = rom[RAM_FLAGS] & RAM_FLAG_MASK;
 	ram_start &= 0xFFFFFE;
+	ram_end &= 0xFFFFFF;
 	ram_end |= 1;
 	if (ram_start >= 0x800000) {
 		info->save_buffer = NULL;
 		return ram_start;
 	}
-	info->save_mask = ram_end - ram_start;
-	uint32_t save_size = info->save_mask + 1;
+	uint32_t alloc_size = nearest_pow2(ram_end - ram_start);
+	info->save_mask = alloc_size - 1;
+	uint32_t save_size = ram_end - ram_start + 1;
 	if (ram_flags != RAM_FLAG_BOTH) {
 		save_size /= 2;
+		alloc_size /= 2;
 	}
 	info->save_size = save_size;
-	info->save_buffer = calloc(save_size, 1);
+	info->save_buffer = calloc(alloc_size, 1);
 	return ram_start;
 }
 
